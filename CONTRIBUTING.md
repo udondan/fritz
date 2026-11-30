@@ -1,42 +1,109 @@
 # Contributing
 
-## Development
+## Setup
+
+You need a Rust stable toolchain (rustup recommended) and, for the git hooks,
+[qlty](https://docs.qlty.sh/cli/quickstart), `jq`,
+[mise](https://mise.jdx.dev), Docker and Python 3.
 
 ```sh
-make lint   # cargo fmt --check and clippy with warnings as errors
-make test   # all workspace tests
+make hooks     # install the hooks that run the checks of CI
+make lint      # cargo fmt --check and clippy with warnings as errors
+make test      # all workspace tests
 make coverage  # check that the tests cover every changed line
-make hooks  # install the hooks that run the checks of CI
 ```
 
-The pre-commit hook needs [qlty](https://docs.qlty.sh/cli/quickstart) and
-`jq`. Like CI, it blocks a commit on lint findings, on code that `cargo fmt`
-would change and on code smells that are new compared to `origin/main`.
-When the commit changes `.github/` or `mise.toml`, it also runs actionlint and
-zizmor in the versions of `mise.toml`, which needs [mise](https://mise.jdx.dev).
+Where rustup is installed, `make` and the hooks put its latest stable
+toolchain first in PATH, like CI, also for clippy and rustfmt. An older
+toolchain, like Homebrew's, misses new lints that then fail in CI.
 
-Where rustup is installed, `make` and the hooks use its latest stable
-toolchain, like CI, also for clippy and rustfmt. An older toolchain, like
-Homebrew's, misses new lints that then fail in CI.
+`make lint` runs `cargo fmt --check` and clippy with `-D warnings`, once
+without features and once with `--all-features`. The workspace enables
+`clippy::pedantic` and forbids `unsafe_code`.
 
-The pre-push hook runs `make coverage`, which needs Docker and Python 3. Like
-the patch status of Codecov, it blocks a push if a line under `crates/` that
-changed against `origin/main` is executable but no test runs it. It measures
-the working tree and only runs when Rust files changed; `git push --no-verify`
-skips it.
+The pre-commit hook needs qlty and `jq`. Like CI, it blocks a commit on lint
+findings, on code that `cargo fmt` would change and on code smells that are
+new compared to `origin/main`. When the commit changes `.github/` or
+`mise.toml`, it also runs actionlint (with shellcheck) and zizmor in the
+versions of `mise.toml`, which needs mise.
 
-CI measures coverage on Linux, where llvm-cov counts lines that macOS does not,
-like error paths after `?`. So `make coverage` measures in a Linux container
-with the current stable toolchain (`scripts/coverage-linux.sh`). Docker
-volumes named `fritz-coverage-cargo` and `fritz-coverage-target` keep the
-toolchain and the build between runs; remove them with
-`docker volume rm fritz-coverage-cargo fritz-coverage-target`. To measure with
-the local toolchain and
+The pre-push hook runs `make coverage`. Like the patch status of Codecov, it
+blocks a push if a line under `crates/` that changed against `origin/main` is
+executable but no test runs it. It measures the working tree and only runs
+when Rust files changed; `git push --no-verify` skips it.
+
+CI measures coverage on Linux, where llvm-cov counts lines that macOS does
+not, like error paths after `?`. So `make coverage` measures in a Linux
+container with the current stable toolchain (`scripts/coverage-linux.sh`).
+Docker volumes named `fritz-coverage-cargo` and `fritz-coverage-target` keep
+the toolchain and the build between runs; remove them with
+`docker volume rm fritz-coverage-cargo fritz-coverage-target`. To measure
+with the local toolchain and
 [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) instead, set
 `FRITZ_COVERAGE=native`.
 
-All tests run against recorded fixtures and the simulator in `fritz-sim`. CI
-never talks to a real device.
+`mise run docker-build` builds the Docker image, and `mise run docker` also
+adds it to a profile of the Docker MCP Toolkit.
+
+## Tests
+
+All tests run against recorded fixtures and the simulator in `fritz-sim`, a
+fake TR-064 server on loopback. Tests must not reach the network except
+loopback, and CI never talks to a real device.
+
+`make test` runs `cargo test --workspace --all-features`, and then the test
+`cannot_change_without_the_feature_write` without features, which shows that
+default builds cannot change anything.
+
+One test:
+
+```sh
+cargo test -p <crate> --test <file> -- <name>
+```
+
+Add `--all-features` for code behind the feature `write`.
+
+The tool list of the MCP server is checked against
+`crates/fritz/tests/data/mcp-tools.json`. After changing tools, rewrite it,
+and review the difference:
+
+```sh
+FRITZ_UPDATE_GOLDEN=1 cargo test -p fritz --test mcp
+```
+
+The `tdqs` job of CI lints that tool list with
+[mcp-tdqs](https://www.npmjs.com/package/mcp-tdqs), the deterministic checks
+of Glama's Tool Definition Quality Score, in the version of `mise.toml`.
+Warnings fail it. Locally:
+
+```sh
+mise exec -- tdqs lint --file crates/fritz/tests/data/mcp-tools.json --fail-on warning
+```
+
+## A real device
+
+Never send a write action to a real device, also not to check a change by
+hand. Against a real device, only actions that read (`Get*` without side
+effects) and discovery are allowed. Every write path is tested against
+`fritz-sim` only.
+
+## Project rules
+
+- `crates/tr064` is a vendor-neutral TR-064 client. It must not contain
+  anything FRITZ!-specific, like AVM or FRITZ! fault codes, services or URLs.
+  That belongs in `fritz-core`.
+- Never log or print secrets: passwords, keys, session IDs.
+- Library crates (`tr064`, `fritz-core`, `fritz-sim`) use regular version
+  requirements, so their users don't run into version conflicts. The `fritz`
+  binary and dev-dependencies use exact versions (`=x.y.z`) for external
+  crates. The crates of the workspace come from `[workspace.dependencies]`.
+
+## Documentation
+
+Keep these in step with the code they describe: the README (commands, MCP
+tools, settings, environment variables), [SECURITY.md](SECURITY.md) (every
+check of the security model) and the agent skill in
+[skills/fritz/SKILL.md](skills/fritz/SKILL.md).
 
 ## Bug reports
 
@@ -52,13 +119,28 @@ post it.
 
 ## Commits and pull requests
 
-Pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/).
-Pull requests are squash-merged, and the title becomes the commit message.
-The release notes of each crate list the changes to its files. When a change
-belongs to one crate but also touches others, name that crate as scope:
-`tr064`, `fritz-core`, `fritz-sim` or `fritz`, for example
+Commit messages and pull request titles follow
+[Conventional Commits](https://www.conventionalcommits.org/):
+
+- `feat:` and `fix:` only for changes to shipped code.
+- `chore:` for tooling, CI and dev-dependencies.
+- `build(deps):` for updates of runtime dependencies.
+- `docs:` for documentation.
+
+Pull requests are merged by squash or rebase. A squash merge uses the title
+of the pull request as the commit message, or the message of its commit if
+it has only one. A rebase merge keeps every commit. So the title and every
+commit must be conventional commits.
+`.github/workflows/pr-conventional-title.yml` checks
+the title and allows these scopes: `tr064`, `fritz-core`, `fritz-sim`,
+`fritz` and `deps`.
+
+release-please writes the release notes of each crate from the changes to
+its files outside `tests/`. When a change belongs to one crate but also
+touches others, name that crate as scope, for example
 `feat(fritz-sim): add a fixture of the FRITZ!Box 7590`. It then appears in
-the notes of that crate only.
+the notes of that crate only. Without a scope, a change is listed under every
+crate whose files it changes.
 
 ## Fixtures from other models
 
@@ -109,3 +191,5 @@ repository:
 
    It names the files and kinds of the personal values it finds, never the
    values. Delete the raw capture when you no longer need it.
+
+Raw captures are personal and never go into the repository.
