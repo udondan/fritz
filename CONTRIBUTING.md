@@ -127,13 +127,11 @@ Commit messages and pull request titles follow
 - `build(deps):` for updates of runtime dependencies.
 - `docs:` for documentation.
 
-Pull requests are merged by squash or rebase. A squash merge uses the title
-of the pull request as the commit message, or the message of its commit if
-it has only one. A rebase merge keeps every commit. So the title and every
-commit must be conventional commits.
-`.github/workflows/pr-conventional-title.yml` checks
-the title and allows these scopes: `tr064`, `fritz-core`, `fritz-sim`,
-`fritz` and `deps`.
+Pull requests are merged by squash. The commit message is the pull request
+title, or the message of the only commit when there is just one, so the title
+and every commit must be conventional commits.
+`.github/workflows/pr-conventional-title.yml` checks the title and allows these
+scopes: `tr064`, `fritz-core`, `fritz-sim`, `fritz` and `deps`.
 
 release-please writes the release notes of each crate from the changes to
 its files outside `tests/`. When a change belongs to one crate but also
