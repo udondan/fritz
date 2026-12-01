@@ -127,9 +127,9 @@ Commit messages and pull request titles follow
 - `build(deps):` for updates of runtime dependencies.
 - `docs:` for documentation.
 
-Pull requests are merged by squash. The commit message is the pull request
-title, or the message of the only commit when there is just one, so the title
-and every commit must be conventional commits.
+Pull requests are merged by squash. The squash commit takes the pull request
+title as its message, with an empty body, also when there is just one commit,
+so the title decides what release-please reads.
 `.github/workflows/pr-conventional-title.yml` checks the title and allows these
 scopes: `tr064`, `fritz-core`, `fritz-sim`, `fritz` and `deps`.
 
