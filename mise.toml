@@ -35,3 +35,41 @@ fi
 [tasks.docker]
 description = "Build the image and add it to a Docker MCP Toolkit profile"
 depends = ["docker-build", "docker-register"]
+
+# The cargo tasks run with the latest stable Rust of rustup first in PATH, like
+# CI; see scripts/stable-toolchain.sh.
+[tasks.build]
+description = "Build the workspace"
+run = "scripts/stable-toolchain.sh cargo build --workspace"
+
+[tasks.release]
+description = "Build the fritz binary in release mode"
+run = "scripts/stable-toolchain.sh cargo build --release -p fritz"
+
+[tasks.run]
+description = "Run the fritz binary, with the arguments after --"
+run = "scripts/stable-toolchain.sh cargo run -p fritz --"
+
+[tasks.test]
+description = "Run all workspace tests, and show that default builds cannot change anything"
+run = [
+  "scripts/stable-toolchain.sh cargo test --workspace --all-features",
+  "scripts/stable-toolchain.sh cargo test -p fritz --test cli -- --exact cannot_change_without_the_feature_write",
+]
+
+[tasks.lint]
+description = "Check the formatting and run clippy with warnings as errors"
+run = [
+  "scripts/stable-toolchain.sh cargo fmt --all -- --check",
+  "scripts/stable-toolchain.sh cargo clippy --workspace --all-targets -- -D warnings",
+  "scripts/stable-toolchain.sh cargo clippy --workspace --all-targets --all-features -- -D warnings",
+]
+
+# Like the patch status of Codecov.
+[tasks.coverage]
+description = "Check that the tests cover every line changed against origin/main"
+run = ".githooks/pre-push"
+
+[tasks.hooks]
+description = "Install the git hooks that run the checks of CI"
+run = "scripts/install-hooks.sh"
