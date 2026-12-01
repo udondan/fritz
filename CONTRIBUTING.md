@@ -2,22 +2,27 @@
 
 ## Setup
 
-You need a Rust stable toolchain (rustup recommended) and, for the git hooks,
-[qlty](https://docs.qlty.sh/cli/quickstart), `jq`,
-[mise](https://mise.jdx.dev), Docker and Python 3.
+You need a Rust stable toolchain (rustup recommended),
+[mise](https://mise.jdx.dev), which runs the tasks of `mise.toml`, and, for
+the git hooks, [qlty](https://docs.qlty.sh/cli/quickstart), `jq`, Docker and
+Python 3.
 
 ```sh
-make hooks     # install the hooks that run the checks of CI
-make lint      # cargo fmt --check and clippy with warnings as errors
-make test      # all workspace tests
-make coverage  # check that the tests cover every changed line
+mise run hooks     # install the hooks that run the checks of CI
+mise run lint      # cargo fmt --check and clippy with warnings as errors
+mise run test      # all workspace tests
+mise run coverage  # check that the tests cover every changed line
 ```
 
-Where rustup is installed, `make` and the hooks put its latest stable
-toolchain first in PATH, like CI, also for clippy and rustfmt. An older
-toolchain, like Homebrew's, misses new lints that then fail in CI.
+`mise tasks` lists all tasks, like `build`, `release` and `run`. Arguments
+after `--` go to the binary: `mise run run -- --help`.
 
-`make lint` runs `cargo fmt --check` and clippy with `-D warnings`, once
+Where rustup is installed, the tasks and the hooks put its latest stable
+toolchain first in PATH, like CI, also for clippy and rustfmt
+(`scripts/stable-toolchain.sh`). An older toolchain, like Homebrew's, misses
+new lints that then fail in CI.
+
+`mise run lint` runs `cargo fmt --check` and clippy with `-D warnings`, once
 without features and once with `--all-features`. The workspace enables
 `clippy::pedantic` and forbids `unsafe_code`.
 
@@ -27,13 +32,13 @@ new compared to `origin/main`. When the commit changes `.github/` or
 `mise.toml`, it also runs actionlint (with shellcheck) and zizmor in the
 versions of `mise.toml`, which needs mise.
 
-The pre-push hook runs `make coverage`. Like the patch status of Codecov, it
-blocks a push if a line under `crates/` that changed against `origin/main` is
+The pre-push hook runs the check of `mise run coverage`. Like the patch
+status of Codecov, it blocks a push if a line under `crates/` that changed against `origin/main` is
 executable but no test runs it. It measures the working tree and only runs
 when Rust files changed; `git push --no-verify` skips it.
 
 CI measures coverage on Linux, where llvm-cov counts lines that macOS does
-not, like error paths after `?`. So `make coverage` measures in a Linux
+not, like error paths after `?`. So `mise run coverage` measures in a Linux
 container with the current stable toolchain (`scripts/coverage-linux.sh`).
 Docker volumes named `fritz-coverage-cargo` and `fritz-coverage-target` keep
 the toolchain and the build between runs; remove them with
@@ -51,7 +56,7 @@ All tests run against recorded fixtures and the simulator in `fritz-sim`, a
 fake TR-064 server on loopback. Tests must not reach the network except
 loopback, and CI never talks to a real device.
 
-`make test` runs `cargo test --workspace --all-features`, and then the test
+`mise run test` runs `cargo test --workspace --all-features`, and then the test
 `cannot_change_without_the_feature_write` without features, which shows that
 default builds cannot change anything.
 
