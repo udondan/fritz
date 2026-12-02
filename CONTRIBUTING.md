@@ -102,6 +102,12 @@ effects) and discovery are allowed. Every write path is tested against
   requirements, so their users don't run into version conflicts. The `fritz`
   binary and dev-dependencies use exact versions (`=x.y.z`) for external
   crates. The crates of the workspace come from `[workspace.dependencies]`.
+- CodeQL (`.github/workflows/codeql.yml`) runs from the Test workflow, one
+  analysis per language, each only when its `codeql-<language>` filter
+  matches. The `required` job covers it: a skipped analysis passes, and an
+  analysis fails on an open alert of severity `error` or of security severity
+  high or above. Fix such an alert, or dismiss a false positive on GitHub with
+  its reason (for example "used in tests"): a dismissed alert no longer blocks.
 
 ## Documentation
 
