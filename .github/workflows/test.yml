@@ -59,6 +59,9 @@ jobs:
       contents: read
       pull-requests: read # paths-filter lists the files of the pull request via the API
     outputs:
+      codeql-actions: ${{ steps.filter.outputs.codeql-actions }}
+      codeql-python: ${{ steps.filter.outputs.codeql-python }}
+      codeql-rust: ${{ steps.filter.outputs.codeql-rust }}
       code: ${{ steps.filter.outputs.code }}
       docker: ${{ steps.filter.outputs.docker }}
       actions: ${{ steps.filter.outputs.actions }}
@@ -73,6 +76,25 @@ jobs:
         id: filter
         with:
           filters: |
+            codeql-actions:
+              - .github/workflows/**
+              - .github/actions/**
+              - '**/action.yml'
+              - '**/action.yaml'
+              - .github/workflows/codeql.yml
+              - .github/scripts/check-codeql-results.sh
+            codeql-python:
+              - '**/*.py'
+              - .github/workflows/codeql.yml
+              - .github/scripts/check-codeql-results.sh
+            codeql-rust:
+              - '**/*.rs'
+              - '**/Cargo.toml'
+              - Cargo.lock
+              - '**/build.rs'
+              - .cargo/**
+              - .github/workflows/codeql.yml
+              - .github/scripts/check-codeql-results.sh
             code:
               - crates/**
               - Cargo.toml
@@ -409,6 +431,23 @@ jobs:
           pipx run --spec check-jsonschema==0.39.0 check-jsonschema \
             --schemafile "$schema" crates/fritz/server.json
 
+  # Each analysis only runs if its files changed. Skipped if boarding-gate or changes failed or was
+  # cancelled; the required job fails on those anyway.
+  codeql:
+    needs: [boarding-gate, changes]
+    if: >-
+      ${{ !cancelled()
+      && needs.boarding-gate.result != 'failure' && needs.boarding-gate.result != 'cancelled'
+      && needs.changes.result != 'failure' && needs.changes.result != 'cancelled' }}
+    uses: $/.github/workflows/codeql.yml
+    with:
+      actions: ${{ needs.changes.result == 'skipped' || needs.changes.outputs.codeql-actions == 'true' }}
+      python: ${{ needs.changes.result == 'skipped' || needs.changes.outputs.codeql-python == 'true' }}
+      rust: ${{ needs.changes.result == 'skipped' || needs.changes.outputs.codeql-rust == 'true' }}
+    permissions:
+      contents: read
+      security-events: write # upload the results
+
   # The only required status check. Every job must have run and succeeded: a
   # skipped job must never let a PR become mergeable, least of all through
   # automerge. Only these may be skipped:
@@ -418,6 +457,8 @@ jobs:
   # - changes: outside of pull requests;
   # - build, docker, actions, tdqs and mcp-registry: when changes found
   #   nothing they use.
+  # - codeql: only when boarding-gate or changes failed, which fails this job
+  #   anyway; its analyses skip themselves when their files didn't change.
   required:
     if: always()
     runs-on: ubuntu-latest
@@ -432,6 +473,7 @@ jobs:
       - mcp-registry
       - qlty
       - tdqs
+      - codeql
     steps:
       - name: Check that all jobs succeeded
         env:
@@ -443,6 +485,7 @@ jobs:
             (.changes.outputs // {}) as $changed
             | def may_skip:
                 .key == "coverage"
+                or .key == "codeql"
                 or (.key == "boarding-gate" and $fork)
                 or (.key == "changes" and ($pr | not))
                 or (.key == "build" and $pr and $changed.code == "false")
