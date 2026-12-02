@@ -135,13 +135,6 @@ mod tests {
         Keychain::with_store(mock::Store::new().unwrap())
     }
 
-    /// A random password. `CodeQL` reports a string literal that is used as a
-    /// password as a hard-coded credential, in tests as well.
-    fn random_password() -> String {
-        use std::hash::{BuildHasher as _, Hasher as _, RandomState};
-        RandomState::new().build_hasher().finish().to_string()
-    }
-
     /// Makes the next operation on the account fail.
     fn fail_next(keychain: &Keychain) {
         let entry = keychain.entry(ACCOUNT).unwrap();
@@ -159,10 +152,9 @@ mod tests {
         assert!(keychain.get(ACCOUNT).unwrap().is_none());
         assert!(!keychain.delete(ACCOUNT).unwrap());
 
-        let secret = random_password();
-        keychain.set(ACCOUNT, &secret.as_str().into()).unwrap();
+        keychain.set(ACCOUNT, &"secret".into()).unwrap();
         let password = keychain.get(ACCOUNT).unwrap().unwrap();
-        assert_eq!(password.expose_secret(), secret);
+        assert_eq!(password.expose_secret(), "secret");
         assert!(keychain.delete(ACCOUNT).unwrap());
         assert!(keychain.get(ACCOUNT).unwrap().is_none());
     }
@@ -174,7 +166,7 @@ mod tests {
         assert!(matches!(keychain.get(ACCOUNT), Err(Error::Keychain(_))));
         fail_next(&keychain);
         assert!(matches!(
-            keychain.set(ACCOUNT, &random_password().into()),
+            keychain.set(ACCOUNT, &"secret".into()),
             Err(Error::Keychain(_))
         ));
         fail_next(&keychain);
@@ -187,8 +179,7 @@ mod tests {
     #[test]
     fn prefers_the_environment() {
         let keychain = keychain();
-        let stored = random_password();
-        keychain.set(ACCOUNT, &stored.as_str().into()).unwrap();
+        keychain.set(ACCOUNT, &"stored".into()).unwrap();
 
         let (found, source) = password(Some("given".into()), Some(&keychain), ACCOUNT).unwrap();
         assert_eq!(found.expose_secret(), "given");
@@ -199,7 +190,7 @@ mod tests {
         );
 
         let (found, source) = password(None, Some(&keychain), ACCOUNT).unwrap();
-        assert_eq!(found.expose_secret(), stored);
+        assert_eq!(found.expose_secret(), "stored");
         assert_eq!(source.to_string(), "the keychain");
         assert_eq!(
             Source::Command("op".to_owned()).to_string(),

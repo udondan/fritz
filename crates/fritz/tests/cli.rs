@@ -18,13 +18,6 @@ const FINGERPRINT: &str = "00112233445566778899AABBCCDDEEFF00112233445566778899A
 
 /// `fritz` without the `FRITZ_*` variables of the caller. The keychain is
 /// off, the configuration file does not exist, and the cache is `cache`.
-/// A random password. `CodeQL` reports a string literal that is used as a
-/// password as a hard-coded credential, in tests as well.
-fn random_password() -> String {
-    use std::hash::{BuildHasher as _, Hasher as _, RandomState};
-    RandomState::new().build_hasher().finish().to_string()
-}
-
 fn fritz_command(cache: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_fritz"));
     for (name, _) in std::env::vars().filter(|(n, _)| n.starts_with("FRITZ_")) {
@@ -3242,13 +3235,12 @@ async fn logs_requests_without_secrets() {
     assert!(!log.contains("GetSecurityKeys\" status"), "{log}");
 
     // Failures.
-    let wrong = random_password();
-    let log = logged(&sim, &["overview"], &wrong, "debug").await;
+    let log = logged(&sim, &["overview"], "wrong", "debug").await;
     assert!(
         log.contains("the device rejected the Digest answer"),
         "{log}"
     );
-    let log = logged(&sim, &["smarthome"], &wrong, "debug").await;
+    let log = logged(&sim, &["smarthome"], "wrong", "debug").await;
     assert!(
         log.contains("the web interface rejected the login"),
         "{log}"
@@ -4003,10 +3995,10 @@ async fn doctor_logs_in_only_once() {
     let sim = fritz_sim::Sim::start(fritz_sim::Fixture::load(FIXTURE).unwrap())
         .await
         .unwrap();
-    let wrong = random_password();
-    let output = run(&sim, &["doctor"], Some(&wrong)).await;
+    let wrong = "not-the-password-4711";
+    let output = run(&sim, &["doctor"], Some(wrong)).await;
     assert!(failure(&output).contains("checks failed: Login"));
-    let found = checks(&output, &wrong);
+    let found = checks(&output, wrong);
     assert_eq!(
         found["Login"].1,
         "the device rejected the user or the password"
@@ -4116,16 +4108,16 @@ async fn doctor_names_what_is_missing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn doctor_reports_unreachable_devices_and_failed_logins() {
-    let password = random_password();
-    let env = || vec![("FRITZ_PASSWORD".to_owned(), password.clone())];
+    let password = "not-the-password-4711";
+    let env = || vec![("FRITZ_PASSWORD".to_owned(), password.to_owned())];
     let args = strings(&["--host", &unreachable_url("http"), "doctor"]);
-    let found = checks(&fritz_blocking(args, env(), "").await, &password);
+    let found = checks(&fritz_blocking(args, env(), "").await, password);
     assert_eq!(status(&found, "Reachable"), "fail", "{found:?}");
     assert_eq!(found["TLS"].1, "skipped: Reachable failed");
     assert_eq!(found["Login"].1, "skipped: Reachable failed");
 
     let args = strings(&["--host", &device(Control::Unauthorized).await, "doctor"]);
-    let found = checks(&fritz_blocking(args, env(), "").await, &password);
+    let found = checks(&fritz_blocking(args, env(), "").await, password);
     assert_eq!(status(&found, "Login"), "fail", "{found:?}");
 }
 

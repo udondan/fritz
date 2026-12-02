@@ -299,13 +299,6 @@ pub(crate) mod tests {
         .unwrap()
     }
 
-    /// A random password. `CodeQL` reports a string literal that is used as a
-    /// password as a hard-coded credential, in tests as well.
-    fn random_password() -> String {
-        use std::hash::{BuildHasher as _, Hasher as _, RandomState};
-        RandomState::new().build_hasher().finish().to_string()
-    }
-
     pub(crate) fn agent() -> Overrides {
         Overrides {
             host: Some("192.168.178.1".to_owned()),
@@ -347,13 +340,12 @@ pub(crate) mod tests {
         let target = context.target().unwrap();
         assert!(context.password(&target).await.is_err());
 
-        let stored = random_password();
         let keychain = context.keychain().unwrap();
         keychain
-            .set("agent@192.168.178.1", &stored.as_str().into())
+            .set("agent@192.168.178.1", &"stored".into())
             .unwrap();
         let (password, source) = context.password(&target).await.unwrap();
-        assert_eq!(password.expose_secret(), stored);
+        assert_eq!(password.expose_secret(), "stored");
         assert_eq!(source, Source::Keychain);
 
         context.password = Some("given".into());
@@ -391,11 +383,10 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut context = with_profile_command(dir.path(), printf("profile\\n"));
         let target = context.target().unwrap();
-        let stored = random_password();
         context
             .keychain()
             .unwrap()
-            .set("agent@192.168.178.1", &stored.as_str().into())
+            .set("agent@192.168.178.1", &"stored".into())
             .unwrap();
         context.password = Some("given".into());
         let (password, source) = context.password(&target).await.unwrap();
@@ -422,7 +413,7 @@ pub(crate) mod tests {
         let mut context = context;
         context.save_profile(profile).unwrap();
         let (password, source) = context.password(&target).await.unwrap();
-        assert_eq!(password.expose_secret(), stored);
+        assert_eq!(password.expose_secret(), "stored");
         assert_eq!(source, Source::Keychain);
     }
 
