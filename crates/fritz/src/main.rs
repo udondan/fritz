@@ -522,7 +522,10 @@ async fn main() -> anyhow::Result<()> {
     };
     let result = match cli.command {
         // Before stdout is locked: the transport writes to it.
-        Command::Mcp { personal } => mcp::serve(load()?, personal).await,
+        Command::Mcp { personal } => match load() {
+            Ok(ctx) => mcp::serve(ctx, personal).await,
+            Err(e) => Err(e),
+        },
         command => run(command, format, load).await,
     };
     if let (Format::Yaml, Err(error)) = (format, &result) {
