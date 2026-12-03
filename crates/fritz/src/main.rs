@@ -520,7 +520,11 @@ async fn main() -> anyhow::Result<()> {
             context.with_cache((!global.no_cache).then(cache::open).and_then(Result::ok))
         })
     };
-    let result = run(cli.command, format, load).await;
+    let result = match cli.command {
+        // Before stdout is locked: the transport writes to it.
+        Command::Mcp { personal } => mcp::serve(load()?, personal).await,
+        command => run(command, format, load).await,
+    };
     if let (Format::Yaml, Err(error)) = (format, &result) {
         io::Write::flush(&mut io::stdout())?;
         output::yaml(&output::failure(error), &mut io::stderr())?;
@@ -606,19 +610,16 @@ fn unreachable(error: &anyhow::Error) -> bool {
 }
 
 /// Runs a command with the context from `load`, which it loads only when
-/// the command needs it.
+/// the command needs it. The caller handles [`Command::Mcp`] before calling
+/// this function; calling it with [`Command::Mcp`] panics.
 async fn run(
     command: Command,
     format: Format,
     load: impl FnOnce() -> anyhow::Result<Context>,
 ) -> anyhow::Result<()> {
-    if let Command::Mcp { personal } = command {
-        // Before stdout is locked: the transport writes to it.
-        return mcp::serve(load()?, personal).await;
-    }
     let out = &mut io::stdout().lock();
     match command {
-        Command::Mcp { .. } => unreachable!("served above"),
+        Command::Mcp { .. } => unreachable!("Command::Mcp must be handled before run()"),
         Command::Overview { system } => status::overview(&load()?, system, format, out).await,
         Command::Hosts(args) => status::hosts(&load()?, args, format, out).await,
         Command::Diagnose { target, ports } => {
@@ -840,4 +841,18 @@ fn check_outside_git(dir: &Path) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[should_panic(expected = "Command::Mcp must be handled before run()")]
+    async fn run_panics_for_mcp() {
+        let _ = run(Command::Mcp { personal: false }, Format::Text, || {
+            panic!("load not expected")
+        })
+        .await;
+    }
 }
