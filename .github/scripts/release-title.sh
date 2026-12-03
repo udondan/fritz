@@ -13,23 +13,23 @@ first=()
 rest=()
 pattern='<summary>([A-Za-z0-9_.-]+): ([^<]+)</summary>'
 while IFS= read -r line; do
-  if [[ $line =~ $pattern ]]; then
-    name=${BASH_REMATCH[1]}
-    version=${BASH_REMATCH[2]}
-    case $name in
-      fritz) first+=("$name $version") ;;
-      *) rest+=("$name $version") ;;
-    esac
-  fi
+	if [[ $line =~ $pattern ]]; then
+		name=${BASH_REMATCH[1]}
+		version=${BASH_REMATCH[2]}
+		case $name in
+		fritz) first+=("$name $version") ;;
+		*) rest+=("$name $version") ;;
+		esac
+	fi
 done
 
 parts=("${first[@]}" "${rest[@]}")
 if [[ ${#parts[@]} -eq 0 ]]; then
-  echo "no release in the body" >&2
-  exit 1
+	echo "no release in the body" >&2
+	exit 1
 fi
 title="chore: release ${parts[0]}"
 for part in "${parts[@]:1}"; do
-  title+=", $part"
+	title+=", $part"
 done
 echo "$title"

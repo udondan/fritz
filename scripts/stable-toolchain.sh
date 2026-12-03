@@ -7,8 +7,8 @@
 set -euo pipefail
 
 if command -v rustup >/dev/null; then
-    PATH="$(dirname "$(rustup which --toolchain stable cargo)"):$PATH"
-    export PATH
+	PATH="$(dirname "$(rustup which --toolchain stable cargo)"):$PATH"
+	export PATH
 fi
 
 exec "$@"

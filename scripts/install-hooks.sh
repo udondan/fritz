@@ -6,6 +6,6 @@ set -euo pipefail
 hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
 mkdir -p "$hooks"
 for hook in pre-commit pre-push; do
-    ln -sf "../../.githooks/$hook" "$hooks/$hook"
-    echo "installed $hooks/$hook"
+	ln -sf "../../.githooks/$hook" "$hooks/$hook"
+	echo "installed $hooks/$hook"
 done

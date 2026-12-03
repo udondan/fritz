@@ -8,7 +8,7 @@ rustup update stable >/dev/null 2>&1
 rustup default stable >/dev/null
 rustup component add llvm-tools-preview >/dev/null 2>&1
 if ! cargo llvm-cov --version >/dev/null 2>&1; then
-    cargo install cargo-llvm-cov --locked --quiet
+	cargo install cargo-llvm-cov --locked --quiet
 fi
 # Test binaries of earlier builds would add their stale line counts to the
 # report, so measure from a clean build.
