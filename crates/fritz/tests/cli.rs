@@ -4211,3 +4211,17 @@ async fn diagnoses_name_resolution() {
     }
     assert_eq!(sim.requests().len(), before);
 }
+
+#[test]
+fn mcp_reports_context_errors() {
+    let output = fritz_with(
+        &["--host", "192.168.178.1", "mcp"],
+        &[("FRITZ_PASSWORD_COMMAND", "[\"sh\"")],
+    );
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("FRITZ_PASSWORD_COMMAND is invalid"),
+        "{}",
+        stderr(&output)
+    );
+}
