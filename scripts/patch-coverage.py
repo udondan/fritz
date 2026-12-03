@@ -11,9 +11,12 @@ do the files that `codecov.yml` ignores.
 """
 
 import re
-import subprocess
+import shutil
+import subprocess  # nosec B404 - only runs fixed git subcommands, no shell, no external input
 import sys
 from pathlib import Path
+
+GIT = shutil.which("git") or "git"
 
 # The same files as `ignore` in codecov.yml.
 IGNORED = {
@@ -23,8 +26,10 @@ IGNORED = {
 
 
 def git(*args):
-    return subprocess.run(
-        ["git", *args], check=True, capture_output=True, text=True
+    # GIT is an absolute path and the arguments are fixed git subcommands, no
+    # shell and no caller input.
+    return subprocess.run(  # nosec B603
+        [GIT, *args], check=True, capture_output=True, text=True
     ).stdout
 
 

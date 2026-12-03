@@ -9,10 +9,10 @@ base="https://github.com/udondan/fritz/releases/download/fritz-v$version"
 
 # Prints the url and sha256 lines of the archive for a target.
 archive() {
-  local file="fritz-$version-$1.tar.gz"
-  local sum
-  sum=$(sha256sum "$dir/$file" | cut -d' ' -f1)
-  printf '      url "%s/%s"\n      sha256 "%s"\n' "$base" "$file" "$sum"
+	local file="fritz-$version-$1.tar.gz"
+	local sum
+	sum=$(sha256sum "$dir/$file" | cut -d' ' -f1)
+	printf '      url "%s/%s"\n      sha256 "%s"\n' "$base" "$file" "$sum"
 }
 
 cat <<EOF
