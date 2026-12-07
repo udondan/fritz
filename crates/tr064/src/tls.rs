@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use reqwest::Url;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{WebPkiSupportedAlgorithms, ring};
+use rustls::crypto::{WebPkiSupportedAlgorithms, aws_lc_rs};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme};
 use sha2::{Digest as _, Sha256};
@@ -84,7 +84,7 @@ impl PinnedVerifier {
         Arc::new(Self {
             expected,
             seen: Mutex::new(None),
-            algorithms: ring::default_provider().signature_verification_algorithms,
+            algorithms: aws_lc_rs::default_provider().signature_verification_algorithms,
         })
     }
 
@@ -106,9 +106,9 @@ impl PinnedVerifier {
 
     /// The TLS configuration for a reqwest client.
     pub(crate) fn config(self: &Arc<Self>) -> ClientConfig {
-        ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions()
-            .expect("ring supports the default protocol versions")
+            .expect("aws-lc-rs supports the default protocol versions")
             .dangerous()
             .with_custom_certificate_verifier(Arc::clone(self) as Arc<dyn ServerCertVerifier>)
             .with_no_client_auth()

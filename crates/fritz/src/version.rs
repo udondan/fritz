@@ -242,7 +242,7 @@ fn client(url: &Url, timeout: Duration) -> anyhow::Result<reqwest::Client> {
     if is_loopback(url) {
         builder = builder.no_proxy();
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .and_then(BuilderVerifierExt::with_platform_verifier)

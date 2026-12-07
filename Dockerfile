@@ -7,7 +7,7 @@ ARG BINARY=source
 
 FROM rust:1.100-alpine AS source
 
-# ring needs a C compiler and the musl headers.
+# aws-lc-rs needs a C compiler and the musl headers.
 RUN apk add --no-cache musl-dev
 
 ARG PROFILE=release

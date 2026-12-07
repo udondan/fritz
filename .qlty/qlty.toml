@@ -160,7 +160,7 @@ match.rules = ["hadolint:DL3048"]
 match.file_patterns = ["Dockerfile"]
 set.ignored = true
 
-# musl-dev is only needed to compile ring in the build stage; pinning an Alpine
+# musl-dev is only needed to compile aws-lc-rs in the build stage; pinning an Alpine
 # package version there would break on every Alpine package refresh without a
 # security gain, and the build stage ships nothing.
 [[triage]]
