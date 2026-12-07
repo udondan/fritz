@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "fritz"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "axum",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "fritz-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "apple-native-keyring-store",
  "axum",
@@ -972,7 +972,7 @@ dependencies = [
 
 [[package]]
 name = "fritz-sim"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -3000,7 +3000,7 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tr064"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "axum",
  "form_urlencoded",

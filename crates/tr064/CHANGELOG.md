@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/udondan/fritz/compare/tr064-v0.1.2...tr064-v0.1.3) (2026-12-07)
+
+
+### Features
+
+* offer post-quantum key exchange (X25519MLKEM768) on HTTPS connections ([5af0995](https://github.com/udondan/fritz/commit/5af09953c949288b026d40e65f3878d65d797dbb))
+
 ## [0.1.2](https://github.com/udondan/fritz/compare/tr064-v0.1.1...tr064-v0.1.2) (2026-11-24)
 
 

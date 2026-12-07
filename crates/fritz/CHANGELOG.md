@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.2.7](https://github.com/udondan/fritz/compare/fritz-v0.2.6...fritz-v0.2.7) (2026-12-07)
+
 ## [0.2.6](https://github.com/udondan/fritz/compare/fritz-v0.2.5...fritz-v0.2.6) (2026-12-07)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/udondan/fritz/compare/fritz-sim-v0.2.2...fritz-sim-v0.2.3) (2026-12-07)
+
+
+### Features
+
+* offer post-quantum key exchange (X25519MLKEM768) on HTTPS connections ([5af0995](https://github.com/udondan/fritz/commit/5af09953c949288b026d40e65f3878d65d797dbb))
+
 ## [0.2.2](https://github.com/udondan/fritz/compare/fritz-sim-v0.2.1...fritz-sim-v0.2.2) (2026-11-25)
 
 
