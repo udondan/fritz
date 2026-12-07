@@ -6,6 +6,7 @@
 ### Features
 
 * describe the personal tools without naming them when they are not offered ([#187](https://github.com/udondan/fritz/issues/187)) ([db09846](https://github.com/udondan/fritz/commit/db09846a8938d00ee80b4e370eb3c9c00a059353))
+* offer post-quantum key exchange (X25519MLKEM768) on HTTPS connections ([#217](https://github.com/udondan/fritz/issues/217)) ([5af0995](https://github.com/udondan/fritz/commit/5af09953c949288b026d40e65f3878d65d797dbb))
 
 ## [0.2.5](https://github.com/udondan/fritz/compare/fritz-v0.2.4...fritz-v0.2.5) (2026-11-27)
 
