@@ -363,7 +363,7 @@ jobs:
       # The image of a release is built from its binaries in publish.yml. This
       # job only checks that the image starts and lists its tools, so an
       # unoptimized musl build on the runner is enough. Built here and not in
-      # the Docker build, the dependencies come from the cache. ring needs
+      # the Docker build, the dependencies come from the cache. aws-lc-rs needs
       # musl-gcc.
       - name: Install the toolchain
         run: |
