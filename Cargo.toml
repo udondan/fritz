@@ -12,8 +12,8 @@ authors = ["Daniel Schroeder"]
 # requirements, so their users don't run into version conflicts. The fritz binary declares its
 # own dependencies with exact versions. Cargo.lock pins every build.
 [workspace.dependencies]
-tr064 = { path = "crates/tr064", version = "0.1.2" }
-fritz-core = { path = "crates/fritz-core", version = "0.2.2" }
+tr064 = { path = "crates/tr064", version = "0.1.3" }
+fritz-core = { path = "crates/fritz-core", version = "0.2.3" }
 fritz-sim = { path = "crates/fritz-sim" }
 
 [workspace.lints.rust]
