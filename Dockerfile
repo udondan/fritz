@@ -28,7 +28,7 @@ COPY dist/${TARGETARCH}/fritz /usr/local/bin/fritz
 FROM ${BINARY} AS binary
 
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 LABEL com.docker.desktop.mcp="true"
 LABEL com.docker.desktop.mcp.name="fritz"
