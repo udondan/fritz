@@ -76,6 +76,10 @@ name = "shellcheck"
 [[plugin]]
 name = "shfmt"
 
+# qlty doesn't detect the git hooks by their shebang, so list them by path.
+[file_types.shell]
+globs = ["*.sh", "*.bash", ".githooks/*"]
+
 # Dockerfile in the repository root.
 [[plugin]]
 name = "hadolint"
