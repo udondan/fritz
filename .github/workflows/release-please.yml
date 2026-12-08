@@ -92,12 +92,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.OVERRIDE_TOKEN }}
         run: |
+          set -o pipefail
           prs=$(gh pr list -R "$GITHUB_REPOSITORY" --state open \
             --label "autorelease: pending" --json number --jq '.[].number')
           for pr in $prs; do
             gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json body --jq .body |
               python3 .github/scripts/release-notes-scope.py body |
-              python3 -I .release-please-dedupe-changelog/release_please_dedupe_changelog notes > "$RUNNER_TEMP/body.md"
+              env -u GH_TOKEN python3 -I .release-please-dedupe-changelog/release_please_dedupe_changelog notes > "$RUNNER_TEMP/body.md"
             title=$(bash .github/scripts/release-title.sh < "$RUNNER_TEMP/body.md")
             gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           done
