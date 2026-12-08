@@ -50,6 +50,17 @@ jobs:
             commit -m "chore: sync the workspace versions"
           git push
 
+      # Renovate updates the same dependency again and again between two
+      # releases, and Release Please lists every update. The notes and the
+      # changelogs below merge them into one entry with all pull requests.
+      # renovate.json keeps this pin up to date.
+      - uses: actions/checkout@v7
+        with:
+          repository: udondan/release-please-dedupe-changelog
+          ref: 413f01c39f381dd55279e2abd401d41583fff2b8 # v1.0.0
+          path: .release-please-dedupe-changelog
+          persist-credentials: false
+
       # Release Please lists a commit under every crate whose files it
       # changes. A commit with a crate as scope, like "feat(fritz-sim): …",
       # belongs to the notes of that crate only.
@@ -60,6 +71,8 @@ jobs:
             while read -r path component; do
               if [[ -f $path/CHANGELOG.md ]]; then
                 python3 .github/scripts/release-notes-scope.py changelog "$component" "$path/CHANGELOG.md"
+                python3 -I .release-please-dedupe-changelog/release_please_dedupe_changelog changelog < "$path/CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
+                cp "$RUNNER_TEMP/CHANGELOG.md" "$path/CHANGELOG.md"
               fi
             done
           if git diff --quiet; then
@@ -79,11 +92,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.OVERRIDE_TOKEN }}
         run: |
+          set -o pipefail
           prs=$(gh pr list -R "$GITHUB_REPOSITORY" --state open \
             --label "autorelease: pending" --json number --jq '.[].number')
           for pr in $prs; do
             gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json body --jq .body |
-              python3 .github/scripts/release-notes-scope.py body > "$RUNNER_TEMP/body.md"
+              python3 .github/scripts/release-notes-scope.py body |
+              env -u GH_TOKEN python3 -I .release-please-dedupe-changelog/release_please_dedupe_changelog notes > "$RUNNER_TEMP/body.md"
             title=$(bash .github/scripts/release-title.sh < "$RUNNER_TEMP/body.md")
             gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           done
