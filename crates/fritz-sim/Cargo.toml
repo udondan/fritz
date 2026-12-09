@@ -21,7 +21,7 @@ pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 rcgen = { version = "0.14.11", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 roxmltree = "0.21.2"
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-serde_json = "1.0.154"
+serde_json = "1.0.156"
 sha2 = "0.11.2"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
