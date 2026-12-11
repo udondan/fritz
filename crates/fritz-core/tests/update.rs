@@ -9,7 +9,7 @@ use fritz_core::change::reboot::Wait;
 use fritz_core::change::update::{State, WARNING};
 use fritz_core::change::{Changer, Error, Permit, Settings};
 use fritz_core::identity::{Identity, Targets};
-use fritz_sim::{Answer, Fixture, Injection, Sim};
+use fritz_sim::{Answer, Fixture, Injection, Options, Sim};
 
 const ROUTER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -67,13 +67,17 @@ fn offering(version: &str, state: &str) -> Answer {
 
 impl Setup {
     async fn with(fixture: Fixture) -> Self {
+        Self::start(fixture, Options::default()).await
+    }
+
+    async fn start(fixture: Fixture, options: Options) -> Self {
         // Every log line is built, so that its fields are checked too.
         let _ = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::TRACE)
             .with_test_writer()
             .try_init();
         Self {
-            sim: Sim::start(fixture).await.unwrap(),
+            sim: Sim::start_with(fixture, options).await.unwrap(),
             dir: tempfile::tempdir().unwrap(),
             identity: Identity::of(UDN, SERIAL),
         }
@@ -85,13 +89,25 @@ impl Setup {
     }
 
     async fn offering(version: &str, state: &str) -> Self {
-        let fixture = Fixture::load(ROUTER).unwrap().with_answer(
+        Self::with(Self::offer(version, state)).await
+    }
+
+    /// A router that offers 8.51 over HTTPS, its certificate pinned.
+    async fn offered_https() -> Self {
+        let options = Options {
+            https: true,
+            ..Options::default()
+        };
+        Self::start(Self::offer("8.51", "Stopped"), options).await
+    }
+
+    fn offer(version: &str, state: &str) -> Fixture {
+        Fixture::load(ROUTER).unwrap().with_answer(
             "UserInterface1",
             "GetInfo",
             None,
             offering(version, state),
-        );
-        Self::with(fixture).await
+        )
     }
 
     /// A router that offers no update, as recorded.
@@ -264,6 +280,7 @@ async fn tells_when_the_device_comes_back_with_the_old_version() {
         down: 2,
         error: false,
         serial: None,
+        certificate: false,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
@@ -287,6 +304,7 @@ async fn tells_when_the_update_fails_before_the_restart() {
         down: 0,
         error: true,
         serial: None,
+        certificate: false,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
@@ -299,6 +317,43 @@ async fn tells_when_the_update_fails_before_the_restart() {
     assert_eq!(seen, [State::Installing, State::Failed]);
     assert_eq!(report.outcome, State::Failed);
     assert_eq!(report.update_state.as_deref(), Some("Error"));
+    assert_eq!(setup.sent(), 1);
+    assert_eq!(setup.events().last().unwrap(), "update_finished");
+}
+
+#[tokio::test]
+async fn stops_when_the_device_comes_back_with_another_certificate() {
+    let setup = Setup::offered_https().await;
+    let pinned = setup.sim.fingerprint().unwrap();
+    setup.sim.inject(Injection::Update {
+        installed: Some("285.08.51".to_owned()),
+        installing: 1,
+        down: 2,
+        error: false,
+        serial: None,
+        certificate: true,
+    });
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, FAST, |state| seen.push(state))
+        .await
+        .unwrap();
+    // The restart breaks off the connection; the next one sees the new
+    // certificate. That is no device that is down: it stops at once, and
+    // does not time out.
+    assert_eq!(seen, [State::Installing, State::CertificateChanged]);
+    assert_eq!(report.outcome, State::CertificateChanged);
+    assert!(!report.outcome.is_success());
+    assert_eq!(report.outcome.to_string(), "certificate_changed");
+    assert!(report.outcome.meaning().contains("fritz tls trust"));
+    let found = setup.sim.fingerprint().unwrap();
+    assert_ne!(found, pinned);
+    let error = report.error.unwrap();
+    assert!(error.contains(&found.to_string()), "{error}");
+    assert!(report.waited.unwrap() < FAST.budget.as_secs());
     assert_eq!(setup.sent(), 1);
     assert_eq!(setup.events().last().unwrap(), "update_finished");
 }
@@ -588,6 +643,7 @@ async fn refuses_another_device_after_the_restart() {
         down: 1,
         error: false,
         serial: Some("AABBCC000002".to_owned()),
+        certificate: false,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();

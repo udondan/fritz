@@ -20,6 +20,15 @@ struct Poll {
     update_state: Option<String>,
 }
 
+/// What came of one read while waiting.
+enum Answer {
+    Poll(Poll),
+    /// No answer, or none in time.
+    Silent,
+    /// The device presented another certificate than the pinned one.
+    NewCertificate,
+}
+
 /// What a read while waiting means.
 enum Next {
     /// Read again.
@@ -122,7 +131,20 @@ impl Changer {
                 // end of the wait would look like a device that is down.
                 let limit = left.max(wait.interval);
                 let answer = tokio::time::timeout(limit, update.sources.poll(&self.client)).await;
-                let poll = poll_answer(watch.polls, answer, &mut report);
+                let poll = match poll_answer(watch.polls, answer, &mut report) {
+                    Answer::Poll(poll) => Some(poll),
+                    Answer::Silent => None,
+                    Answer::NewCertificate => {
+                        report.outcome = State::CertificateChanged;
+                        self.step(
+                            update,
+                            &mut report,
+                            State::CertificateChanged,
+                            &mut progress,
+                        );
+                        return Ok(self.finish_wait(report, &watch));
+                    }
+                };
                 match self.observe(update, &mut report, &mut watch, poll, &mut progress)? {
                     Next::Wait => continue,
                     Next::Failed => return Ok(self.finish_wait(report, &watch)),
@@ -279,28 +301,37 @@ impl Changer {
     }
 }
 
-/// The answer of one poll, or `None` with the cause logged if the device
-/// does not answer.
+/// What one poll got, with the cause logged if the device does not answer.
+/// A device that presents another certificate does answer: it is not down,
+/// and waiting longer does not change that.
 fn poll_answer(
     polls: u64,
     answer: Result<Result<Poll, Error>, tokio::time::error::Elapsed>,
     report: &mut UpdateReport,
-) -> Option<Poll> {
+) -> Answer {
     match answer {
         Ok(Ok(poll)) => {
             let (uptime, version) = (poll.info.uptime, &poll.info.version);
             let state = &poll.update_state;
             tracing::debug!(polls, ?uptime, ?version, ?state, "the device answers");
-            Some(poll)
+            Answer::Poll(poll)
         }
         Ok(Err(error)) => {
-            tracing::debug!(polls, error = %chain(&error), "no answer");
             report.error = Some(chain(&error));
-            None
+            if let Error::Call(generic::Error::Tr064(tr064::Error::CertificateMismatch {
+                found,
+                ..
+            })) = &error
+            {
+                tracing::warn!(polls, %found, "the device presents another certificate");
+                return Answer::NewCertificate;
+            }
+            tracing::debug!(polls, error = %chain(&error), "no answer");
+            Answer::Silent
         }
         Err(_) => {
             tracing::debug!(polls, "no answer in time");
-            None
+            Answer::Silent
         }
     }
 }
