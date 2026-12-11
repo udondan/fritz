@@ -237,7 +237,7 @@ impl Changer {
             Ok(first) => first,
             Err(error) => return Err(self.refuse(change, error)),
         };
-        let (outcome, error) = match self.send(&checked, change, token).await {
+        let (outcome, error) = match self.send(&checked, change, token, None).await {
             Ok((service, _)) => {
                 // Logged as sending already, so a failed log loses nothing.
                 let _ = self.log(Event::Applied, subject(&service, ACTION, &[]), None, None);

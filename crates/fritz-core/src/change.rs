@@ -340,7 +340,19 @@ impl Changer {
         name: &str,
         arguments: &[(String, String)],
     ) -> Result<Plan, Error> {
-        let plan = match self.try_plan(reference, name, arguments).await {
+        self.plan_for(reference, name, arguments, None).await
+    }
+
+    /// Like [`plan`](Self::plan), with a token that only redeems for the
+    /// same `scope`, like the version of a firmware update.
+    async fn plan_for(
+        &mut self,
+        reference: &str,
+        name: &str,
+        arguments: &[(String, String)],
+        scope: Option<&str>,
+    ) -> Result<Plan, Error> {
+        let plan = match self.try_plan(reference, name, arguments, scope).await {
             Ok(plan) => plan,
             Err(error) => return Err(self.refuse(subject(reference, name, arguments), error)),
         };
@@ -354,6 +366,7 @@ impl Changer {
         reference: &str,
         name: &str,
         arguments: &[(String, String)],
+        scope: Option<&str>,
     ) -> Result<Plan, Error> {
         let checked = self.check(reference, name, arguments).await?;
         let before = self.read_back(&checked, arguments).await?;
@@ -372,9 +385,8 @@ impl Changer {
             })
             .collect();
         let now = now();
-        let token =
-            self.tokens
-                .issue(&fingerprint(&checked, arguments), now, now + TTL.as_secs())?;
+        let fingerprint = fingerprint(&checked, arguments, scope);
+        let token = self.tokens.issue(&fingerprint, now, now + TTL.as_secs())?;
         Ok(Plan {
             device: checked.identity,
             service: short_id(&checked.service).to_owned(),
@@ -408,7 +420,7 @@ impl Changer {
             Ok(snapshots) => snapshots,
             Err(error) => return Err(self.refuse(refused, error)),
         };
-        let (service, _) = self.send(&checked, refused, token).await?;
+        let (service, _) = self.send(&checked, refused, token, None).await?;
         let sent = subject(&service, name, arguments);
         let after = self.read_back(&checked, arguments).await?;
         let checks: Vec<Check> = checked
@@ -452,20 +464,20 @@ impl Changer {
         }
     }
 
-    /// Redeems the token of a checked change, logs the change and sends
-    /// it. Returns the short ID of the service, like `DeviceConfig1`, and
-    /// the output arguments as the device answered them.
+    /// Redeems the token of a checked change, planned for `scope`, logs
+    /// the change and sends it. Returns the short ID of the service, like
+    /// `DeviceConfig1`, and the output arguments as the device answered
+    /// them.
     async fn send(
         &mut self,
         checked: &Checked,
         change: Subject<'_>,
         token: &str,
+        scope: Option<&str>,
     ) -> Result<(String, Vec<(String, String)>), Error> {
         let arguments = change.arguments;
-        if let Err(error) = self
-            .tokens
-            .redeem(token, &fingerprint(checked, arguments), now())
-        {
+        let fingerprint = fingerprint(checked, arguments, scope);
+        if let Err(error) = self.tokens.redeem(token, &fingerprint, now()) {
             return Err(self.refuse(change, error));
         }
         let service = short_id(&checked.service).to_owned();
@@ -781,17 +793,19 @@ fn is_answer(error: &generic::Error) -> bool {
         || matches!(error, generic::Error::Tr064(error) if error.upnp_code().is_some())
 }
 
-/// A hash of what a token is for: the device, the action and the
-/// arguments in any order.
-fn fingerprint(checked: &Checked, arguments: &[(String, String)]) -> String {
+/// A hash of what a token is for: the device, the action, the arguments
+/// in any order, and the scope of the plan, if it has one.
+fn fingerprint(checked: &Checked, arguments: &[(String, String)], scope: Option<&str>) -> String {
     let mut arguments = arguments.to_vec();
     arguments.sort();
-    let change = serde_json::json!([
-        checked.identity.to_string(),
-        checked.service.service_id,
-        checked.action.name,
-        arguments,
-    ]);
+    let mut change = vec![
+        serde_json::json!(checked.identity.to_string()),
+        serde_json::json!(checked.service.service_id),
+        serde_json::json!(checked.action.name),
+        serde_json::json!(arguments),
+    ];
+    change.extend(scope.map(|scope| serde_json::json!(scope)));
+    let change = serde_json::Value::Array(change);
     tokens::hash(&change.to_string())
 }
 

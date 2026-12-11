@@ -284,7 +284,8 @@ impl Changer {
             Ok(offered) => offered,
             Err(error) => return Err(self.refuse(change, error)),
         };
-        let plan = self.plan(SERVICE, ACTION, &[]).await?;
+        // The token only starts the update of this version.
+        let plan = self.plan_for(SERVICE, ACTION, &[], Some(&offered)).await?;
         let description = self.client.description().await?;
         // One line each: coverage counts the lines of a log call.
         tracing::info!(?firmware, uptime = ?info.uptime, "planned the firmware update");
@@ -324,11 +325,10 @@ impl Changer {
     pub async fn update(&mut self, token: &str, expected: &str) -> Result<Update, Error> {
         let change = subject(SERVICE, ACTION, &[]);
         let checked = self.checked(change).await?;
-        let (sources, info, firmware) = match self.prepare_update(expected).await {
+        let (sources, info, firmware, offered) = match self.prepare_update(expected).await {
             Ok(prepared) => prepared,
             Err(error) => return Err(self.refuse(change, error)),
         };
-        let offered = expected.to_owned();
         let mut report = UpdateReport {
             device: checked.identity.clone(),
             outcome: State::Accepted,
@@ -348,10 +348,13 @@ impl Changer {
             "auto_update".to_owned(),
             display(firmware.auto_update.as_ref()),
         );
+        // It is not accepted yet.
+        details.remove("outcome");
+        details.insert("state".to_owned(), "sending".to_owned());
         tracing::info!(?details, "sending the firmware update");
         self.log_details(Event::UpdateProgress, change, None, None, Some(&details))?;
         let sent = Instant::now();
-        match self.send(&checked, change, token).await {
+        match self.send(&checked, change, token, Some(&offered)).await {
             Ok((service, out)) => {
                 let get = |name: &str| {
                     out.iter()
@@ -429,13 +432,16 @@ impl Changer {
             .await
     }
 
-    /// The sources and what they read before an update, if the device
-    /// still offers `expected`.
-    async fn prepare_update(&self, expected: &str) -> Result<(Sources, Info, Firmware), Error> {
+    /// The sources, what they read before an update and the offered
+    /// version, if the device still offers `expected`.
+    async fn prepare_update(
+        &self,
+        expected: &str,
+    ) -> Result<(Sources, Info, Firmware, String), Error> {
         let sources = Sources::new(&self.client).await?;
         let (info, firmware) = sources.firmware(&self.client).await?;
-        installable(&firmware, Some(expected))?;
-        Ok((sources, info, firmware))
+        let offered = installable(&firmware, Some(expected))?;
+        Ok((sources, info, firmware, offered))
     }
 }
 
@@ -454,6 +460,13 @@ fn installable(firmware: &Firmware, expected: Option<&str>) -> Result<String, Er
             "the device does not name the version it offers".to_owned(),
         ));
     };
+    // It is shown in a command to copy into a shell.
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    if !offered.chars().all(plain) {
+        return Err(Error::NoUpdate(format!(
+            "the device names an unexpected version: {offered:?}"
+        )));
+    }
     if firmware.update_state.as_deref() == Some("Started") {
         return Err(Error::NoUpdate(
             "the device installs an update already".to_owned(),

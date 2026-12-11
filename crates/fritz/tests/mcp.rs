@@ -1035,7 +1035,11 @@ mod change {
         let report = success(&client, "fritz_apply_firmware_update", apply.clone()).await;
         assert_eq!(report["outcome"], "accepted", "{report}");
         assert_eq!(report["update_state"], "Started", "{report}");
-        failure(&client, "fritz_apply_firmware_update", apply).await;
+        // The device installs it now; the core tests show that the token
+        // is spent too.
+        let again = failure(&client, "fritz_apply_firmware_update", apply).await;
+        let message = again["error"].as_str().unwrap();
+        assert!(message.contains("installs an update already"), "{message}");
         assert_eq!(updates(&setup.sim), 1);
         let audit = setup.audit();
         assert!(audit.contains("\"update_progress\""), "{audit}");
@@ -1052,8 +1056,11 @@ mod change {
         let error = failure(&client, "fritz_plan_firmware_update", json!({})).await;
         let message = error["error"].as_str().unwrap();
         assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
+        // The permit is checked before the token.
         let apply = json!({"token": "0123", "expect": "8.51"});
-        failure(&client, "fritz_apply_firmware_update", apply).await;
+        let error = failure(&client, "fritz_apply_firmware_update", apply).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
         client.cancel().await.unwrap();
         assert_eq!(updates(&setup.sim), 0);
 

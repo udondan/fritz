@@ -105,7 +105,10 @@ impl Changer {
             polls: 0,
         };
         let mut back = false;
-        self.step(update, &mut report, State::Installing, &mut progress);
+        // After an unknown answer, nothing shows yet that it installs.
+        if report.outcome == State::Accepted {
+            self.step(update, &mut report, State::Installing, &mut progress);
+        }
         while let Some(left) = watch.sleep(wait.interval).await {
             if !back {
                 let answer = tokio::time::timeout(left, update.sources.poll(&self.client)).await;
@@ -116,8 +119,11 @@ impl Changer {
                     Next::Back => back = true,
                 }
             }
-            // Back: read which version it runs, until that works.
-            if self.check_back(update, &mut report).await? {
+            // Back: read which version it runs, until that works, within
+            // the time to wait.
+            let left = watch.deadline.saturating_duration_since(Instant::now());
+            let read = tokio::time::timeout(left, self.check_back(update, &mut report)).await;
+            if read.unwrap_or(Ok(false))? {
                 let outcome = report.outcome;
                 self.step(update, &mut report, outcome, &mut progress);
                 return Ok(self.finish_wait(report, &watch));
@@ -230,6 +236,8 @@ impl Changer {
                 return Ok(false);
             }
         };
+        // The device that answers may have changed since the last poll.
+        self.same_device(update, report, info.serial.as_deref())?;
         report.uptime = info.uptime.or(report.uptime);
         report.installed.clone_from(&firmware.installed);
         report.update_state.clone_from(&firmware.update_state);

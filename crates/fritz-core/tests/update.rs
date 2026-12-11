@@ -440,11 +440,9 @@ async fn needs_the_token_of_the_plan_and_uses_it_once() {
 
     let plan = changer.plan_update().await.unwrap();
     changer.update(&plan.token, "8.51").await.unwrap();
+    // The simulator still offers the update: only the token stops it.
     let error = changer.update(&plan.token, "8.51").await.unwrap_err();
-    assert!(
-        matches!(error, Error::InvalidToken | Error::NoUpdate(_)),
-        "{error:?}"
-    );
+    assert!(matches!(error, Error::InvalidToken), "{error:?}");
     assert_eq!(setup.sent(), 1);
 }
 
@@ -684,4 +682,51 @@ async fn updates_a_device_without_the_extended_firmware_getter() {
     assert_eq!(report.last_update_result, None);
     assert!(!setup.calls().iter().any(|c| c == "X_AVM-DE_GetInfo"));
     assert_eq!(setup.sent(), 1);
+}
+
+#[tokio::test]
+async fn binds_the_token_to_the_version_of_the_plan() {
+    let first = Setup::offered().await;
+    let plan = first.changer(CRITICAL).plan_update().await.unwrap();
+    assert_eq!(plan.offered, "8.51");
+
+    // The same device offers another version by now.
+    let later = Setup::offering("8.52", "Stopped").await;
+    let mut changer = Changer::new(
+        later.sim.client().build().unwrap(),
+        Settings {
+            permit: CRITICAL,
+            targets: Targets {
+                allow: vec![later.identity.clone()],
+                deny: Vec::new(),
+            },
+            dir: first.dir.path().to_owned(),
+            source: "test",
+        },
+    );
+    let error = changer.update(&plan.token, "8.52").await.unwrap_err();
+    assert!(matches!(error, Error::InvalidToken), "{error:?}");
+    assert_eq!(later.sent(), 0);
+}
+
+#[tokio::test]
+async fn the_token_of_an_update_applies_no_other_change() {
+    let setup = Setup::offered().await;
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let error = changer
+        .apply("UserInterface1", ACTION, &[], &plan.token)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::InvalidToken), "{error:?}");
+    assert_eq!(setup.sent(), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_version_that_is_no_plain_version() {
+    let setup = Setup::offering("8.51;reboot", "Stopped").await;
+    let error = setup.changer(CRITICAL).plan_update().await.unwrap_err();
+    assert!(matches!(error, Error::NoUpdate(_)), "{error:?}");
+    assert!(error.to_string().contains("unexpected version"), "{error}");
+    assert_eq!(setup.sent(), 0);
 }
