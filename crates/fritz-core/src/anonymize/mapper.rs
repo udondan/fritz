@@ -34,6 +34,11 @@ static LEAF: LazyLock<Regex> =
 static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| regex(r#"([A-Za-z_][\w.:-]*)="([^"]*)""#));
 /// The model name of a device description.
 static MODEL: LazyLock<Regex> = LazyLock::new(|| regex(r"<modelName>([^<]+)</modelName>"));
+/// A model name anywhere in a capture: of the device description, of a
+/// device in the host list or the mesh list, or of the device itself.
+static MODELS: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r#"<(?:modelName|X_AVM-DE_Model)>([^<]+)</|"(?:device_model|NewModelName)":\s*"([^"]+)""#)
+});
 
 /// The domains of e-mail placeholders and other examples, which stay.
 const EXAMPLE_DOMAINS: &[&str] = &["example.com", "example.net", "example.org"];
@@ -44,6 +49,9 @@ pub(super) struct Mapper {
     /// The service descriptions in lower case, whose words are protocol
     /// words, not personal values.
     protocol: String,
+    /// The model names in the capture, like `FRITZ!WLAN Repeater 1750E`. A
+    /// device that still has its model as name identifies no one.
+    models: Vec<String>,
     placeholders: HashMap<(Kind, String), String>,
     counters: HashMap<&'static str, u32>,
     /// The kinds and original texts of all replaced values, each once.
@@ -60,11 +68,25 @@ impl Mapper {
         }
     }
 
-    /// A mapper with the same service descriptions that has not replaced
-    /// anything yet.
+    /// The mapper, also knowing the model names in `texts`.
+    pub(super) fn with_models<'a>(mut self, texts: impl IntoIterator<Item = &'a str>) -> Self {
+        for text in texts {
+            for c in MODELS.captures_iter(text) {
+                let model = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
+                if !model.is_empty() && !self.models.iter().any(|m| m == model) {
+                    self.models.push(model.to_owned());
+                }
+            }
+        }
+        self
+    }
+
+    /// A mapper with the same service descriptions and model names that has
+    /// not replaced anything yet.
     pub(super) fn fresh(&self) -> Self {
         Self {
             protocol: self.protocol.clone(),
+            models: self.models.clone(),
             ..Self::default()
         }
     }
@@ -148,14 +170,23 @@ impl Mapper {
         self.text(&value)
     }
 
+    /// Whether a value of a kind stays as it is: when it is empty, hidden
+    /// (`***`), a placeholder, a protocol word like the default filter
+    /// profile `Standard`, or a device name that is a model name.
+    fn keeps(&self, kind: Kind, value: &str) -> bool {
+        if value.is_empty() || value == "***" || rules::is_placeholder(kind, value) {
+            return true;
+        }
+        if kind == Kind::Device && self.models.iter().any(|m| m == value) {
+            return true;
+        }
+        value.chars().count() >= MIN_LENGTH && leftovers::contains_word(&self.protocol, value)
+    }
+
     /// Replaces a value known to be of a kind because of its name, unless
-    /// it is a placeholder or a protocol word like the default filter
-    /// profile `Standard`.
+    /// it [stays](Self::keeps).
     fn named(&mut self, kind: Kind, value: &str) -> String {
-        let protocol_word =
-            value.chars().count() >= MIN_LENGTH && leftovers::contains_word(&self.protocol, value);
-        if value.is_empty() || value == "***" || protocol_word || rules::is_placeholder(kind, value)
-        {
+        if self.keeps(kind, value) {
             return value.to_owned();
         }
         match kind {
@@ -403,6 +434,30 @@ mod tests {
         assert_eq!(mapper.argument("NewName", "standard"), "standard");
         assert_eq!(mapper.argument("NewName", "Standards"), "name-1");
         assert_eq!(mapper.argument("NewName", "up"), "name-2");
+    }
+
+    #[test]
+    fn keeps_device_names_that_are_model_names() {
+        let mut mapper = Mapper::default().with_models([
+            "<X_AVM-DE_Model>FRITZ!WLAN Repeater 1750E</X_AVM-DE_Model><X_AVM-DE_Model />",
+            r#"{"device_model": "FRITZ!Repeater 2400", "NewModelName": "FRITZ!Box 7690"}"#,
+            r#"{"device_model": ""}"#,
+            "<modelName>FRITZ!Box 7690</modelName>",
+        ]);
+        assert_eq!(
+            mapper.models,
+            [
+                "FRITZ!WLAN Repeater 1750E",
+                "FRITZ!Repeater 2400",
+                "FRITZ!Box 7690"
+            ]
+        );
+        for model in &mapper.models.clone() {
+            assert_eq!(mapper.argument("NewHostName", model), *model);
+        }
+        assert_eq!(mapper.argument("NewName", "FRITZ!Box 7690"), "name-1");
+        assert_eq!(mapper.argument("NewHostName", "FRITZ!Box"), "device-1");
+        assert_eq!(mapper.fresh().models, mapper.models);
     }
 
     #[test]
