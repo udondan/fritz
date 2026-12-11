@@ -1187,8 +1187,8 @@ uptime, the same serial number and the offered version, `not_updated` if it
 comes back with the old one, `failed` if it reports an error, `rejected` if
 it refuses the update, or `timeout`. When the connection breaks while the
 update is sent, the device may or may not update: the first state is then
-`unknown`, and it waits all the same. `fritz firmware update` never sends the update
-again on its own, and exits with an error unless the outcome is `updated`
+`unknown`, and it waits all the same, unless `--no-wait` is given. `fritz
+firmware update` never sends the update again on its own, and exits with an error unless the outcome is `updated`
 (or `accepted` with `--no-wait`). Every step is in the audit log
 (`update_progress`, `update_finished`); `FRITZ_LOG=debug` also logs every
 read while it waits.
