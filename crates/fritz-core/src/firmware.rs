@@ -25,6 +25,12 @@ pub const CHECK_INTERVAL: Duration = Duration::from_secs(1);
 /// How long [`check`] waits at most for the device to finish its check.
 pub const CHECK_BUDGET: Duration = Duration::from_secs(30);
 
+/// The action that asks the device to look for a new version.
+const CHECK: &str = "X_AVM-DE_CheckUpdate";
+
+/// The input of [`CHECK`] on older firmware: the lab version to look for.
+const LABOR: &str = "NewX_AVM-DE_LaborVersion";
+
 /// The update state while the device installs an update or looks for one.
 const STARTED: &str = "Started";
 
@@ -124,8 +130,15 @@ pub async fn check_within(
         return firmware(reader).await;
     }
     tracing::info!("asking the device for a new firmware version");
+    // Older firmware asks which lab version to look for; empty looks for
+    // release versions.
+    let (_, scpd) = reader.service("UserInterface1").await?;
+    let labor = scpd
+        .action(CHECK)
+        .is_some_and(|a| a.inputs().any(|i| i.name == LABOR));
+    let arguments: &[(&str, &str)] = if labor { &[(LABOR, "")] } else { &[] };
     reader
-        .read("UserInterface1", "X_AVM-DE_CheckUpdate", &[])
+        .read("UserInterface1", CHECK, arguments)
         .await
         .inspect_err(|error| tracing::warn!(%error, "the check for a new version failed"))?;
     let start = Instant::now();

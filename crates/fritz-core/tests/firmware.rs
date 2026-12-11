@@ -262,3 +262,21 @@ async fn reports_unknown_when_the_check_does_not_finish() {
     assert_eq!(firmware.state, State::Unknown);
     assert_eq!(firmware.update_state.as_deref(), Some("Started"));
 }
+
+#[tokio::test]
+async fn checks_older_firmware_for_release_versions() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../fritz-sim/fixtures/fritzwlan-repeater-1750e/7.32"
+    );
+    let sim = Sim::start(Fixture::load(fixture).unwrap()).await.unwrap();
+    check(&sim).await.unwrap();
+    let request = sim
+        .requests()
+        .into_iter()
+        .filter(|r| r.authorized)
+        .find(|r| r.action.as_deref() == Some("X_AVM-DE_CheckUpdate"))
+        .unwrap();
+    let labor = ("NewX_AVM-DE_LaborVersion".to_owned(), String::new());
+    assert_eq!(request.arguments, [labor]);
+}
