@@ -37,6 +37,9 @@ pub enum Decision {
 /// its [class](policy::classify).
 pub fn decide(service: &Service, action: &Action) -> Decision {
     match policy::classify(service, action) {
+        // Actions that only read but are no getters, like a check for
+        // updates, are left to the user.
+        Class::Read if !policy::is_getter(&action.name) => Decision::NotGetter,
         Class::Read => shape(action),
         Class::Personal => Decision::Personal,
         Class::Secret { reason } => Decision::Denied { reason },
@@ -318,6 +321,12 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn leaves_actions_that_only_read_without_being_getters_to_the_user() {
+        let a = action("X_AVM-DE_CheckUpdate", &[], &[]);
+        assert_eq!(decide_for("UserInterface", &a), Decision::NotGetter);
     }
 
     #[test]

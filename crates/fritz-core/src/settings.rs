@@ -203,7 +203,7 @@ pub fn parse(json: &str) -> Result<Value, Error> {
     Ok(hide(value))
 }
 
-/// `value` with the values of [`secret`] names, and texts with private
+/// `value` with the values of `secret` names, and texts with private
 /// keys, replaced by [`HIDDEN`], at any depth, and session IDs in URLs
 /// hidden.
 pub fn hide(value: Value) -> Value {

@@ -37,6 +37,7 @@ or paste them.
 | Is the internet up, which IP, which speed?  | `fritz internet`                     |
 | Why is the DSL line unstable? Errors, faults | `fritz internet --dsl`, changes: `--watch --count 1` |
 | Which update is offered, did the last work? | `fritz firmware`                     |
+| Is there a new version right now?           | `fritz firmware check`               |
 | Which wireless networks, how many clients?  | `fritz wlan`                         |
 | Which devices use which wireless network?   | `fritz wlan --clients`               |
 | How secure is the WLAN, is WPS on?          | `fritz wlan --details`, `fritz wlan <network>` (exit 1: not found) |
@@ -107,7 +108,8 @@ with `--no-cache`, or run `fritz cache clear`.
 - A firmware update is a change too. Builds with the feature `write` have
   `fritz firmware update`, which takes the device down for several minutes.
   Run it only when the user asks to install the update: run it without
-  `--token` first, show the plan, and pass `--token` with `--expect <offered
+  `--token` first, show the plan with its preconditions (backup, stable
+  power, wired connection), and pass `--token` with `--expect <offered
   version>` only after the user confirms. Never repeat it, whatever the
   outcome; after `timeout` or `unknown`, only read `fritz firmware` and tell
   the user. After `certificate_changed`, the device presents a new

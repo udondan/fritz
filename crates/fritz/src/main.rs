@@ -165,11 +165,11 @@ enum Command {
     },
     /// The installed firmware and the update the device offers.
     ///
-    /// Also automatic updates and the last update. Never checks for a new
-    /// version. In builds with the feature `write`, `fritz firmware update`
+    /// Also automatic updates and the last update. Only reads what the
+    /// device knows; `fritz firmware check` asks it to look for a new version
+    /// first. In builds with the feature `write`, `fritz firmware update`
     /// installs the offered update.
     Firmware {
-        #[cfg(feature = "write")]
         #[command(subcommand)]
         command: Option<FirmwareCommand>,
     },
@@ -354,9 +354,14 @@ enum WlanCommand {
 }
 
 /// What `fritz firmware` does besides reading.
-#[cfg(feature = "write")]
 #[derive(Debug, Subcommand)]
 enum FirmwareCommand {
+    /// Ask the device to look for a new version, then show the firmware.
+    ///
+    /// Only reads: the device asks its update server and changes nothing
+    /// but the update it offers. Waits up to 30 seconds for the device to
+    /// finish its check; the state is `unknown` if it has not by then.
+    Check,
     /// Install the firmware update the device offers, and wait until it runs
     /// it.
     ///
@@ -365,6 +370,7 @@ enum FirmwareCommand {
     /// `FRITZ_ALLOW_WRITE=1`, `FRITZ_ALLOW_CRITICAL=1` and the device on the
     /// allow list. The device is down for several minutes; the update is
     /// never sent again on its own.
+    #[cfg(feature = "write")]
     Update(update::UpdateArgs),
 }
 
@@ -637,6 +643,23 @@ fn unreachable(error: &anyhow::Error) -> bool {
 /// Runs a command with the context from `load`, which it loads only when
 /// the command needs it. The caller handles [`Command::Mcp`] before calling
 /// this function; calling it with [`Command::Mcp`] panics.
+/// Runs `fritz firmware` and its subcommands.
+async fn firmware(
+    context: &Context,
+    command: Option<FirmwareCommand>,
+    format: Format,
+    out: &mut impl io::Write,
+) -> anyhow::Result<()> {
+    match command {
+        None => status::firmware(context, false, format, out).await,
+        Some(FirmwareCommand::Check) => status::firmware(context, true, format, out).await,
+        #[cfg(feature = "write")]
+        Some(FirmwareCommand::Update(args)) => {
+            update::run(context, args, format, out, &mut io::stderr()).await
+        }
+    }
+}
+
 async fn run(
     command: Command,
     format: Format,
@@ -678,11 +701,7 @@ async fn run(
         }
         Command::Internet { dsl: false, .. } => status::internet(&load()?, format, out).await,
         Command::Internet { dsl: true, watch } => dsl::dsl(&load()?, watch, format, out).await,
-        #[cfg(feature = "write")]
-        Command::Firmware {
-            command: Some(FirmwareCommand::Update(args)),
-        } => update::run(&load()?, args, format, out, &mut io::stderr()).await,
-        Command::Firmware { .. } => status::firmware(&load()?, format, out).await,
+        Command::Firmware { command } => firmware(&load()?, command, format, out).await,
         Command::Powerline => status::powerline(&load()?, format, out).await,
         Command::Traffic { watch } => traffic::traffic(&load()?, watch, format, out).await,
         Command::Interfaces { watch } => interfaces::interfaces(&load()?, watch, format, out).await,

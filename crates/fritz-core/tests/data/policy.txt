@@ -80,7 +80,7 @@ ManagementServer X_SetTR069Enable critical: changes ManagementServer
 Time GetInfo read
 Time SetNTPServers write
 UserInterface GetInfo read
-UserInterface X_AVM-DE_CheckUpdate critical: changes UserInterface
+UserInterface X_AVM-DE_CheckUpdate read
 UserInterface X_AVM-DE_DoManualUpdate critical: changes UserInterface
 UserInterface X_AVM-DE_DoPrepareCGI critical: changes UserInterface
 UserInterface X_AVM-DE_DoUpdate critical: changes UserInterface

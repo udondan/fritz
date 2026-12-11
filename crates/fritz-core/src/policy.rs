@@ -24,6 +24,12 @@ const DENIED_GETTERS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Actions that are not getters but only read: the device asks its update
+/// server for a newer version and changes nothing but the offer it reports.
+/// Only the user calls them; captures and the snapshots of changes call
+/// getters alone, see [`is_getter`].
+const READ_ACTIONS: &[(&str, &str)] = &[("UserInterface", "X_AVM-DE_CheckUpdate")];
+
 /// Services whose changes can lock the user out, expose the device, or
 /// touch its firmware, users or internet connection. Services whose name
 /// starts with `WAN` count as well.
@@ -116,6 +122,9 @@ pub fn is_getter(action: &str) -> bool {
 /// The class of an action of a service.
 pub fn classify(service: &Service, action: &Action) -> Class {
     let name = action.name.as_str();
+    if READ_ACTIONS.contains(&(service.name(), name)) {
+        return Class::Read;
+    }
     if !is_getter(name) {
         return change(service, action);
     }

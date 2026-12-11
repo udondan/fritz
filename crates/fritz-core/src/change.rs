@@ -94,6 +94,9 @@ pub enum Error {
     /// Another device answers after a restart.
     #[error("another device answers after the restart: {0}")]
     OtherDevice(Identity),
+    /// Another model answers after a firmware update.
+    #[error("another model answers after the restart: {after}, not {before}")]
+    OtherModel { before: String, after: String },
     /// The device offers no firmware update to install.
     #[error("no update to install: {0}")]
     NoUpdate(String),
@@ -619,7 +622,9 @@ impl Changer {
         let inputs = inputs(checked, arguments);
         let mut snapshot = Snapshot::default();
         for getter in &checked.scpd.actions {
-            if policy::classify(&checked.service, getter) != Class::Read {
+            if policy::classify(&checked.service, getter) != Class::Read
+                || !policy::is_getter(&getter.name)
+            {
                 continue;
             }
             let Some(getter_arguments) = getter

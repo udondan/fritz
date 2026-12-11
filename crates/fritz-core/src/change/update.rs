@@ -51,6 +51,15 @@ pub const WARNING: &str = "the device downloads and installs the new firmware an
 restarts: internet, WLAN and telephony are down for several minutes, and so is \
 everything connected through it; do not cut its power while it updates";
 
+/// What to make sure of before the update is sent. `fritz` cannot check
+/// them.
+pub const PRECONDITIONS: &[&str] = &[
+    "a current backup of the configuration, saved in the web interface of the device",
+    "stable power for the device until the update is done",
+    "a wired connection to the device, since WLAN goes down during the update",
+    "a time when nobody needs internet, WLAN or telephony for a while",
+];
+
 /// How to wait for an update: every 10 seconds, for at most 30 minutes.
 pub const WAIT: Wait = Wait {
     interval: Duration::from_secs(10),
@@ -84,6 +93,8 @@ pub struct UpdatePlan {
     pub class: String,
     /// See [`WARNING`].
     pub warning: &'static str,
+    /// See [`PRECONDITIONS`].
+    pub preconditions: &'static [&'static str],
     /// The token to [update](Changer::update) the device with.
     pub token: String,
     /// Seconds the token is valid.
@@ -212,6 +223,8 @@ pub struct UpdateReport {
 pub struct Update {
     report: UpdateReport,
     udn: String,
+    /// The model before the update, like `FRITZ!Box 7690`.
+    model: Option<String>,
     sources: Sources,
     /// When the update was sent.
     sent: Instant,
@@ -330,6 +343,7 @@ impl Changer {
             uptime: info.uptime,
             class: plan.class,
             warning: WARNING,
+            preconditions: PRECONDITIONS,
             token: plan.token,
             expires_in: plan.expires_in,
         })
@@ -431,6 +445,7 @@ impl Changer {
         Ok(Update {
             report,
             udn,
+            model: info.model,
             sources,
             sent,
         })
@@ -476,9 +491,26 @@ impl Changer {
 }
 
 /// The version the device offers, if it can install it: it offers an
-/// update, names its version, does not install one already, and, with
-/// `expected`, offers that version.
+/// update of a release build, names its version, which is newer than the
+/// installed one, does not install one already, and, with `expected`,
+/// offers that version.
 fn installable(firmware: &Firmware, expected: Option<&str>) -> Result<String, Error> {
+    let offered = offered(firmware)?;
+    safe(firmware, &offered)?;
+    if let Some(expected) = expected
+        && !same_version(expected, &offered)
+    {
+        return Err(Error::OtherVersion {
+            expected: expected.to_owned(),
+            offered,
+        });
+    }
+    Ok(offered)
+}
+
+/// The version the device offers, if it offers an update and names its
+/// version in plain characters.
+fn offered(firmware: &Firmware) -> Result<String, Error> {
     if firmware.state != firmware::State::Available {
         return Err(Error::NoUpdate(format!(
             "the device offers no update (update state {})",
@@ -497,20 +529,47 @@ fn installable(firmware: &Firmware, expected: Option<&str>) -> Result<String, Er
             "the device names an unexpected version: {offered:?}"
         )));
     }
+    Ok(offered)
+}
+
+/// Checks that the device can install `offered` safely: it does not run an
+/// update or a check already, `offered` is newer than the installed
+/// version, and the device runs a release build.
+fn safe(firmware: &Firmware, offered: &str) -> Result<(), Error> {
     if firmware.update_state.as_deref() == Some("Started") {
         return Err(Error::NoUpdate(
-            "the device installs an update already".to_owned(),
+            "the device installs an update or looks for one already".to_owned(),
         ));
     }
-    if let Some(expected) = expected
-        && !same_version(expected, &offered)
-    {
-        return Err(Error::OtherVersion {
-            expected: expected.to_owned(),
-            offered,
-        });
+    newer(firmware, offered)?;
+    if firmware.build_type.as_deref() != Some("Release") {
+        return Err(Error::NoUpdate(format!(
+            "the build type is {}, not Release",
+            display(firmware.build_type.as_ref())
+        )));
     }
-    Ok(offered)
+    Ok(())
+}
+
+/// Checks that `offered` is newer than the installed version, which both
+/// end with two numbers to compare, like `285.08.25` and `8.51`.
+fn newer(firmware: &Firmware, offered: &str) -> Result<(), Error> {
+    let Some(installed) = firmware.installed.as_deref() else {
+        return Err(Error::NoUpdate(
+            "the device does not report the installed version".to_owned(),
+        ));
+    };
+    let (Some(old), Some(new)) = (numbers(installed), numbers(offered)) else {
+        return Err(Error::NoUpdate(format!(
+            "cannot compare the installed version {installed} with the offered {offered}"
+        )));
+    };
+    if new <= old {
+        return Err(Error::NoUpdate(format!(
+            "the device offers {offered}, which is not newer than the installed {installed}"
+        )));
+    }
+    Ok(())
 }
 
 /// Whether two versions are the same, like `285.08.51`, `08.51` and
@@ -590,6 +649,8 @@ mod tests {
     fn offering(state: firmware::State, offered: &str, update_state: &str) -> Firmware {
         Firmware {
             state,
+            installed: Some("285.08.25".to_owned()),
+            build_type: Some("Release".to_owned()),
             offered: Some(offered.to_owned()),
             update_state: Some(update_state.to_owned()),
             ..Firmware::default()
@@ -611,6 +672,30 @@ mod tests {
             offering(firmware::State::Unknown, "8.51", "Error"),
             offering(available, "", "Stopped"),
             offering(available, "8.51", "Started"),
+            // Not newer: the same version, or an older one.
+            offering(available, "8.25", "Stopped"),
+            offering(available, "08.25", "Stopped"),
+            offering(available, "8.22", "Stopped"),
+            offering(available, "7.99", "Stopped"),
+            // Versions that cannot be compared.
+            offering(available, "8.51-beta", "Stopped"),
+            Firmware {
+                installed: Some("unknown".to_owned()),
+                ..firmware.clone()
+            },
+            Firmware {
+                installed: None,
+                ..firmware.clone()
+            },
+            // Other builds than a release.
+            Firmware {
+                build_type: Some("Labor".to_owned()),
+                ..firmware.clone()
+            },
+            Firmware {
+                build_type: None,
+                ..firmware.clone()
+            },
         ] {
             assert!(
                 matches!(installable(&firmware, None), Err(Error::NoUpdate(_))),

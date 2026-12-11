@@ -210,9 +210,16 @@
   },
   {
     "name": "fritz_firmware",
-    "description": "Reads the firmware state: `state` (available, none, unknown or unsupported), installed and offered version, info URL, whether auto update is on, and the last update. Reports what the device already knows: it does not start an update check and installs nothing; fritz_plan_firmware_update does, where changes are allowed. After fritz_apply_firmware_update, use it to see whether the device runs the new version. Use it to tell whether an update is pending; fritz_overview has only a summary.",
+    "description": "Reads the firmware state: `state` (available, none, unknown or unsupported), installed and offered version, info URL, whether auto update is on, and the last update. Reports what the device already knows; with `check`, it asks the device to look for a new version first, which only reads. Installs nothing; fritz_plan_firmware_update does, where changes are allowed. After fritz_apply_firmware_update, use it to see whether the device runs the new version. Use it to tell whether an update is pending; fritz_overview has only a summary.",
     "inputSchema": {
-      "properties": {},
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "check": {
+          "default": false,
+          "description": "Ask the device to look for a new version on its update server\nfirst. Only reads; waits up to 30 seconds for the device to finish\nits check, and `state` is `unknown` if it has not finished by then.",
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "annotations": {

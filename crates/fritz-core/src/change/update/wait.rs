@@ -194,7 +194,7 @@ impl Changer {
             .zip(watch.uptime)
             .map_or(watch.down, |(now, last)| now < last);
         if restarted {
-            self.same_device(update, report, poll.info.serial.as_deref())?;
+            self.same_device(update, report, &poll.info)?;
             report.uptime = poll.info.uptime;
             report.error = None;
             return Ok(Next::Back);
@@ -242,22 +242,33 @@ impl Changer {
     }
 
     /// Checks that the device that answers after the restart is the one
-    /// the update was sent to.
+    /// the update was sent to: the same identity, and the same model if it
+    /// names one.
     fn same_device(
         &self,
         update: &Update,
         report: &mut UpdateReport,
-        serial: Option<&str>,
+        info: &Info,
     ) -> Result<(), Error> {
-        let identity = Identity::of(&update.udn, serial.unwrap_or_default());
-        if identity == report.device {
+        let identity = Identity::of(&update.udn, info.serial.as_deref().unwrap_or_default());
+        let error = if identity != report.device {
+            tracing::warn!(%identity, "another device answers after the restart");
+            Error::OtherDevice(identity)
+        } else if let (Some(before), Some(after)) = (&update.model, &info.model)
+            && before != after
+        {
+            tracing::warn!(before, after, "another model answers after the restart");
+            Error::OtherModel {
+                before: before.clone(),
+                after: after.clone(),
+            }
+        } else {
             return Ok(());
-        }
-        tracing::warn!(%identity, "another device answers after the restart");
+        };
         report.outcome = State::Failed;
-        report.error = Some(format!("another device answers: {identity}"));
+        report.error = Some(error.to_string());
         self.finish(report);
-        Err(Error::OtherDevice(identity))
+        Err(error)
     }
 
     /// Reads the firmware once the device is back, and sets the outcome.
@@ -272,7 +283,7 @@ impl Changer {
             }
         };
         // The device that answers may have changed since the last poll.
-        self.same_device(update, report, info.serial.as_deref())?;
+        self.same_device(update, report, &info)?;
         report.uptime = info.uptime.or(report.uptime);
         report.installed.clone_from(&firmware.installed);
         report.update_state.clone_from(&firmware.update_state);

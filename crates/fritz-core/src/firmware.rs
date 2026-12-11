@@ -2,17 +2,31 @@
 //! offers, automatic updates and the last update, read with the getters of
 //! `DeviceInfo` and `UserInterface` only.
 //!
-//! Checking for a new version (`X_AVM-DE_CheckUpdate`) is a change and not
-//! done here. The download URL of an update is never read into the result,
-//! since it may carry tokens.
+//! [`check`] first asks the device to look for a new version
+//! (`X_AVM-DE_CheckUpdate`), which only reads, see
+//! [`policy`](crate::policy). The download URL of an update is never read
+//! into the result, since it may carry tokens.
+
+use std::time::Duration;
 
 use serde::Serialize;
+use tokio::time::{Instant, sleep};
 
 use crate::generic::Error;
 use crate::read::{Reader, Values};
 
 /// The service with the update state.
 const SERVICE: &str = "UserInterface";
+
+/// How often [`check`] reads the state while the device still looks for a
+/// new version.
+pub const CHECK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How long [`check`] waits at most for the device to finish its check.
+pub const CHECK_BUDGET: Duration = Duration::from_secs(30);
+
+/// The update state while the device installs an update or looks for one.
+const STARTED: &str = "Started";
 
 /// Whether the device offers an update.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -78,6 +92,66 @@ pub async fn firmware(reader: &mut Reader) -> Result<Firmware, Error> {
     let getter = reader.try_read("UserInterface1", "X_AVM-DE_GetInfo", &[]);
     let extended = getter.await?.unwrap_or_default();
     Ok(build(&info, interface.as_ref(), &extended))
+}
+
+/// Asks the device to look for a new version on its update server, then
+/// reads the firmware state like [`firmware`]. A device without the service
+/// `UserInterface` is not asked. The device answers at once and looks in the
+/// background, with the update state `Started` meanwhile: the state is read
+/// again every [`CHECK_INTERVAL`] until the check is done, for at most
+/// [`CHECK_BUDGET`]. A check that is not done by then gives the state
+/// [`State::Unknown`].
+///
+/// # Errors
+///
+/// The errors of the check, like a fault if the device cannot reach its
+/// update server, and those of [`firmware`].
+pub async fn check(reader: &mut Reader) -> Result<Firmware, Error> {
+    check_within(reader, CHECK_INTERVAL, CHECK_BUDGET).await
+}
+
+/// [`check`], reading every `interval` for at most `budget`.
+///
+/// # Errors
+///
+/// Those of [`check`].
+pub async fn check_within(
+    reader: &mut Reader,
+    interval: Duration,
+    budget: Duration,
+) -> Result<Firmware, Error> {
+    if reader.services(SERVICE).is_empty() {
+        return firmware(reader).await;
+    }
+    tracing::info!("asking the device for a new firmware version");
+    reader
+        .read("UserInterface1", "X_AVM-DE_CheckUpdate", &[])
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "the check for a new version failed"))?;
+    let start = Instant::now();
+    let mut firmware = firmware(reader).await?;
+    while firmware.update_state.as_deref() == Some(STARTED) {
+        if start.elapsed() >= budget {
+            tracing::warn!(
+                waited = ?start.elapsed(),
+                "the device did not finish its check for a new version"
+            );
+            if firmware.state != State::Available {
+                firmware.state = State::Unknown;
+            }
+            break;
+        }
+        tracing::debug!("the device still looks for a new version");
+        sleep(interval).await;
+        firmware = self::firmware(reader).await?;
+    }
+    tracing::info!(
+        state = ?firmware.state,
+        installed = ?firmware.installed,
+        offered = ?firmware.offered,
+        "checked for a new firmware version"
+    );
+    Ok(firmware)
 }
 
 /// The firmware from the answers of `DeviceInfo:GetInfo`,
