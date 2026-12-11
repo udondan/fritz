@@ -236,6 +236,9 @@ async fn logs_the_check_in_the_audit_log() {
         .unwrap_err();
     assert!(error.to_string().contains("820"), "{error}");
 
+    let (device, _) = change::identity(&sim.client().build().unwrap())
+        .await
+        .unwrap();
     let lines = audit(state.path());
     assert_eq!(lines.len(), 2, "{lines:?}");
     let checked = &lines[0];
@@ -243,7 +246,7 @@ async fn logs_the_check_in_the_audit_log() {
     assert_eq!(checked["source"], "test", "{checked}");
     assert_eq!(checked["service"], "UserInterface1", "{checked}");
     assert_eq!(checked["action"], "X_AVM-DE_CheckUpdate", "{checked}");
-    assert!(checked["device"].is_string(), "{checked}");
+    assert_eq!(checked["device"], device.to_string(), "{checked}");
     assert_eq!(checked["details"]["state"], "none", "{checked}");
     assert_eq!(checked["details"]["installed"], "285.08.25", "{checked}");
     assert!(checked["details"].get("offered").is_none(), "{checked}");
@@ -269,6 +272,20 @@ async fn checks_even_when_the_audit_log_cannot_be_written() {
         .await
         .unwrap();
     assert_eq!(firmware.state, State::NoUpdate);
+}
+
+#[tokio::test]
+async fn logs_nothing_for_devices_without_the_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let sim = Sim::start(without_interface(dir.path())).await.unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let client = sim.client().build().unwrap();
+    let mut reader = Reader::new(client).await.unwrap();
+    let firmware = change::check_firmware(&mut reader, state.path(), "test")
+        .await
+        .unwrap();
+    assert_eq!(firmware.state, State::Unsupported);
+    assert!(!state.path().join("audit.jsonl").exists());
 }
 
 #[tokio::test]

@@ -21,6 +21,8 @@ const ACTION: &str = "X_AVM-DE_CheckUpdate";
 /// check in `audit.jsonl` in `dir` with the event `firmware_checked`.
 /// `source` says where the check came from, like `cli`. A log that cannot
 /// be written is only warned about: the check is a read and still counts.
+/// A device without the service `UserInterface` is not asked, and nothing
+/// is logged.
 ///
 /// # Errors
 ///
@@ -30,6 +32,9 @@ pub async fn check_firmware(
     dir: &Path,
     source: &str,
 ) -> Result<Firmware, Error> {
+    if reader.services("UserInterface").is_empty() {
+        return firmware::check(reader).await;
+    }
     let checked = firmware::check(reader).await;
     let device = identity(reader.client())
         .await
