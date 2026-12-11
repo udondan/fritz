@@ -1,0 +1,16 @@
+{
+  "out": {
+    "NewX_AVM-DE_BruttoDownstream": "272586000",
+    "NewX_AVM-DE_BruttoUpstream": "46105000",
+    "NewX_AVM-DE_L2Downstream": "266315000",
+    "NewX_AVM-DE_L2Upstream": "45044000",
+    "NewX_AVM-DE_ManualDownstream": "0",
+    "NewX_AVM-DE_ManualUpstream": "0",
+    "NewX_AVM-DE_SyncDownstream": "272646000",
+    "NewX_AVM-DE_SyncUpstream": "46245000",
+    "NewX_AVM-DE_TariffDataRateDownstream": "272646000",
+    "NewX_AVM-DE_TariffDataRateUpstream": "46016000",
+    "NewX_AVM-DE_WANAccessType": "DSL"
+  },
+  "status": "ok"
+}

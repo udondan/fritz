@@ -1,0 +1,10 @@
+{
+  "out": {
+    "NewEnabled": "0",
+    "NewLetsEncryptEnabled": "0",
+    "NewLetsEncryptState": "not_used",
+    "NewPort": "11773",
+    "NewUsername": "***"
+  },
+  "status": "ok"
+}

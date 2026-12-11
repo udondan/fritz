@@ -33,6 +33,7 @@ The fixtures come with the crate:
 | ------------------------------- | ------------------------- | -------- |
 | `fritz-repeater-2400/8.25`      | FRITZ!Repeater 2400       | 8.25     |
 | `fritzbox-7690/8.25`            | FRITZ!Box 7690            | 8.25     |
+| `fritzbox-7690/8.51`            | FRITZ!Box 7690            | 8.51     |
 | `fritzwlan-repeater-1750e/7.32` | FRITZ!WLAN Repeater 1750E | 7.32     |
 
 The repeaters have only a password and take any user name; start the

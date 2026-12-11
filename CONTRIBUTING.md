@@ -163,11 +163,13 @@ repository:
    fritz capture --plan
    ```
 
-3. Record the raw capture. It contains personal data and is written outside
-   the repository, to `~/.local/share/fritz/captures/<time>/`:
+3. Record the raw capture. It contains personal data, so write it to a new
+   directory outside the repository, like
+   `~/.local/share/fritz/captures/<name>/`:
 
    ```sh
-   FRITZ_PASSWORD=… fritz capture --user <user>
+   FRITZ_PASSWORD=… fritz capture --user <user> \
+     --out ~/.local/share/fritz/captures/<name>
    ```
 
 4. List what is personal to you and must not appear anywhere, one text per
@@ -178,7 +180,7 @@ repository:
    version:
 
    ```sh
-   fritz fixture anonymize ~/.local/share/fritz/captures/<time> \
+   fritz fixture anonymize ~/.local/share/fritz/captures/<name> \
      --out crates/fritz-sim/fixtures/<model>/<fritzos>
    ```
 

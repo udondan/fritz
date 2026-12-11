@@ -1,0 +1,20 @@
+{
+  "out": {
+    "NewATURCountry": "0400",
+    "NewATURVendor": "41564d00",
+    "NewDataPath": "Fast",
+    "NewDownstreamAttenuation": "140",
+    "NewDownstreamCurrRate": "272646",
+    "NewDownstreamMaxRate": "278551",
+    "NewDownstreamNoiseMargin": "70",
+    "NewDownstreamPower": "514",
+    "NewEnable": "1",
+    "NewStatus": "Up",
+    "NewUpstreamAttenuation": "100",
+    "NewUpstreamCurrRate": "46245",
+    "NewUpstreamMaxRate": "46245",
+    "NewUpstreamNoiseMargin": "80",
+    "NewUpstreamPower": "500"
+  },
+  "status": "ok"
+}
