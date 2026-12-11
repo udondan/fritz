@@ -340,24 +340,26 @@ impl Changer {
         name: &str,
         arguments: &[(String, String)],
     ) -> Result<Plan, Error> {
-        self.plan_for(reference, name, arguments, None).await
+        self.plan_for(reference, name, arguments, None, None).await
     }
 
     /// Like [`plan`](Self::plan), with a token that only redeems for the
-    /// same `scope`, like the version of a firmware update.
+    /// same `scope`, like the version of a firmware update, and `details`
+    /// for the audit log.
     async fn plan_for(
         &mut self,
         reference: &str,
         name: &str,
         arguments: &[(String, String)],
         scope: Option<&str>,
+        details: Option<&BTreeMap<String, String>>,
     ) -> Result<Plan, Error> {
         let plan = match self.try_plan(reference, name, arguments, scope).await {
             Ok(plan) => plan,
             Err(error) => return Err(self.refuse(subject(reference, name, arguments), error)),
         };
         let planned = subject(&plan.service, name, arguments);
-        self.log(Event::Planned, planned, None, None)?;
+        self.log_details(Event::Planned, planned, None, None, details)?;
         Ok(plan)
     }
 

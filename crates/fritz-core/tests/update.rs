@@ -233,6 +233,9 @@ async fn installs_the_offered_update_and_waits_until_the_device_runs_it() {
     assert_eq!(last["details"]["outcome"], "updated", "{last}");
     assert_eq!(last["details"]["installed"], "285.08.51", "{last}");
     assert_eq!(audit[1]["details"]["auto_update"], "all", "{}", audit[1]);
+    let planned = &audit[0]["details"];
+    assert_eq!(planned["installed"], "285.08.25", "{planned}");
+    assert_eq!(planned["offered"], "8.51", "{planned}");
 }
 
 #[tokio::test]
@@ -512,7 +515,16 @@ async fn tells_when_the_device_refuses_the_update() {
     let report = changer.wait_update(&update, FAST, |_| {}).await.unwrap();
     assert_eq!(report.outcome, State::Rejected);
     assert_eq!(setup.sent(), 1);
-    assert_eq!(setup.events().last().unwrap(), "update_finished");
+    assert_eq!(
+        setup.events(),
+        [
+            "planned",
+            "update_progress",
+            "sending",
+            "failed",
+            "update_finished"
+        ]
+    );
 }
 
 #[tokio::test]

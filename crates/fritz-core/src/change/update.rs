@@ -285,7 +285,21 @@ impl Changer {
             Err(error) => return Err(self.refuse(change, error)),
         };
         // The token only starts the update of this version.
-        let plan = self.plan_for(SERVICE, ACTION, &[], Some(&offered)).await?;
+        let details = BTreeMap::from([
+            ("installed".to_owned(), display(firmware.installed.as_ref())),
+            ("offered".to_owned(), offered.clone()),
+            (
+                "update_state".to_owned(),
+                display(firmware.update_state.as_ref()),
+            ),
+            (
+                "uptime".to_owned(),
+                display(info.uptime.map(|u| u.to_string()).as_ref()),
+            ),
+        ]);
+        let plan = self
+            .plan_for(SERVICE, ACTION, &[], Some(&offered), Some(&details))
+            .await?;
         let description = self.client.description().await?;
         // One line each: coverage counts the lines of a log call.
         tracing::info!(?firmware, uptime = ?info.uptime, "planned the firmware update");
@@ -373,7 +387,12 @@ impl Changer {
                 details.insert("upgrade_available".to_owned(), display(available.as_ref()));
                 // Logged as sending already, so a failed log loses nothing.
                 let sent = subject(&service, ACTION, &[]);
-                let _ = self.log_details(Event::Applied, sent, None, None, Some(&details));
+                let event = if report.outcome == State::Rejected {
+                    Event::Failed
+                } else {
+                    Event::Applied
+                };
+                let _ = self.log_details(event, sent, None, None, Some(&details));
             }
             Err(Error::Call(generic::Error::Tr064(
                 error @ (tr064::Error::Http(_)
