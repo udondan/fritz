@@ -129,6 +129,16 @@ pub(crate) struct OverviewQuery {
     system: bool,
 }
 
+/// What `fritz_firmware` does before it reads.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub(crate) struct FirmwareQuery {
+    /// Ask the device to look for a new version on its update server
+    /// first. Only reads; waits up to 30 seconds for the device to finish
+    /// its check, and `state` is `unknown` if it has not finished by then.
+    #[serde(default)]
+    check: bool,
+}
+
 /// The sections of `fritz_internet`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub(crate) struct InternetQuery {
@@ -505,12 +515,15 @@ impl Server {
     }
 
     #[tool(
-        description = "Reads the firmware state: `state` (available, none, unknown or unsupported), installed and offered version, info URL, whether auto update is on, and the last update. Reports what the device already knows: it does not start an update check and installs nothing; fritz_plan_firmware_update does, where changes are allowed. After fritz_apply_firmware_update, use it to see whether the device runs the new version. Use it to tell whether an update is pending; fritz_overview has only a summary.",
-        annotations(read_only_hint = true, open_world_hint = false)
+        description = "Reads the firmware state: `state` (available, none, unknown or unsupported), installed and offered version, info URL, whether auto update is on, and the last update. Reports what the device already knows; with `check`, it asks the device to look for a new version first, which only reads. Installs nothing; fritz_plan_firmware_update does, where changes are allowed. After fritz_apply_firmware_update, use it to see whether the device runs the new version. Use it to tell whether an update is pending; fritz_overview has only a summary.",
+        annotations(read_only_hint = true, open_world_hint = true)
     )]
-    async fn fritz_firmware(&self) -> CallToolResult {
+    async fn fritz_firmware(&self, Parameters(query): Parameters<FirmwareQuery>) -> CallToolResult {
         self.respond(async {
             let mut reader = self.reader().await?;
+            if query.check {
+                return Ok(firmware::check(&mut reader).await?);
+            }
             Ok(firmware::firmware(&mut reader).await?)
         })
         .await
@@ -1021,7 +1034,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Plans the installation of the firmware update the device offers, without changing anything: shows the installed and the offered version, automatic updates and what the update takes down. Fails if the device offers no update. Critical: needs FRITZ_ALLOW_CRITICAL=1. Returns a token for fritz_apply_firmware_update, valid once for 5 minutes. Show the plan to the user and apply it only after the user explicitly confirmed it.",
+        description = "Plans the installation of the firmware update the device offers, without changing anything: shows the installed and the offered version, automatic updates, what the update takes down and the `preconditions` to make sure of, like a backup and a wired connection. Fails if the device offers no update, the offer is not newer than the installed version, or not a release build. Critical: needs FRITZ_ALLOW_CRITICAL=1. Returns a token for fritz_apply_firmware_update, valid once for 5 minutes. Show the plan with its preconditions to the user and apply it only after the user explicitly confirmed it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn fritz_plan_firmware_update(&self) -> CallToolResult {

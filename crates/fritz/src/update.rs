@@ -109,6 +109,7 @@ fn plan_pairs(plan: &UpdatePlan) -> Vec<(&'static str, Option<String>)> {
             Some(format!("UserInterface1 X_AVM-DE_DoUpdate ({})", plan.class)),
         ),
         ("warning", Some(plan.warning.to_owned())),
+        ("before", Some(plan.preconditions.join("; "))),
         (
             "token",
             Some(format!("{} (valid for {} s)", plan.token, plan.expires_in)),

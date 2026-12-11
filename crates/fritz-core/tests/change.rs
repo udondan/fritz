@@ -587,3 +587,30 @@ async fn reads_nothing_when_the_snapshot_fails() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn reads_side_effects_with_getters_only() {
+    let setup = Setup::new().await;
+    let all = Permit {
+        write: true,
+        critical: true,
+    };
+    let mut changer = setup.changer(all, allow());
+    let mode = [("NewX_AVM-DE_AutoUpdateMode".to_owned(), "notify".to_owned())];
+    let plan = changer
+        .plan("UserInterface1", "X_AVM-DE_SetConfig", &mode)
+        .await
+        .unwrap();
+    changer
+        .apply("UserInterface1", "X_AVM-DE_SetConfig", &mode, &plan.token)
+        .await
+        .unwrap();
+    // The check for a new version only reads, but is no getter: the
+    // snapshots of the service leave it to the user.
+    let calls = setup.calls();
+    assert!(calls.contains(&"X_AVM-DE_GetInfo".to_owned()), "{calls:?}");
+    assert!(
+        !calls.contains(&"X_AVM-DE_CheckUpdate".to_owned()),
+        "{calls:?}"
+    );
+}

@@ -2810,6 +2810,45 @@ async fn shows_the_firmware() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn checks_for_a_new_firmware_version() {
+    let fixture = fritz_sim::Fixture::load(FIXTURE).unwrap();
+    let sim = fritz_sim::Sim::start(fixture).await.unwrap();
+    let password = Some(fritz_sim::PASSWORD);
+
+    // A read: no FRITZ_ALLOW_WRITE, no token, no allow list.
+    let json = success(&run(&sim, &["-o", "json", "firmware", "check"], password).await);
+    let firmware: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(firmware["state"], "none", "{firmware}");
+    assert_eq!(firmware["installed"], "285.08.25", "{firmware}");
+    let calls: Vec<String> = sim
+        .requests()
+        .into_iter()
+        .filter(|r| r.authorized)
+        .filter_map(|r| r.action)
+        .collect();
+    assert_eq!(
+        calls.first().map(String::as_str),
+        Some("X_AVM-DE_CheckUpdate"),
+        "{calls:?}"
+    );
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|c| *c == "X_AVM-DE_CheckUpdate")
+            .count(),
+        1
+    );
+
+    sim.inject(fritz_sim::Injection::fault(
+        "UserInterface1",
+        "X_AVM-DE_CheckUpdate",
+        820,
+    ));
+    let error = failure(&run(&sim, &["firmware", "check"], password).await);
+    assert!(error.contains("cannot check for a new version"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn lists_the_powerline_adapters() {
     let service = "X_AVM-DE_Homeplug1";
     let ok = |out: &[(&str, &str)]| {
@@ -4358,6 +4397,7 @@ mod update {
         assert!(plan.contains("285.08.25"), "{plan}");
         assert!(plan.contains("offered"), "{plan}");
         assert!(plan.contains("internet, WLAN and telephony"), "{plan}");
+        assert!(plan.contains("a wired connection to the device"), "{plan}");
         assert!(plan.contains("(valid for 300 s)"), "{plan}");
         assert!(plan.contains("--expect 8.51"), "{plan}");
         assert_eq!(setup.sent(), 0);
@@ -4415,6 +4455,7 @@ mod update {
             down: 1,
             error: false,
             serial: None,
+            model: None,
             certificate: false,
         });
         let output = setup.update("5s").await;

@@ -163,7 +163,7 @@ const KINDS: [(&str, &str, f64); 5] = [
 ];
 
 /// The series of an answer of `getbasicdevicestats`, in the order of
-/// [`KINDS`], and the shortest interval first. Series of unknown kinds and
+/// `KINDS`, and the shortest interval first. Series of unknown kinds and
 /// without a grid are left out.
 ///
 /// # Errors

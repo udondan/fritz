@@ -280,8 +280,13 @@ device offers, the kind of build, what automatic updates do and how the last
 update went. The state is `available`, `none`, `unknown` (the device does not
 tell, for example after a failed check) or `unsupported` (the device has no
 update service). What the device does not report is `unknown`, never `none`.
-It only reads what the device knows; it never asks the device to check for a
-new version. The download URL is never shown. In JSON, all fields are
+It only reads what the device knows. `fritz firmware check` asks the device to
+look for a new version on its update server first, and then shows the same.
+The device looks in the background; `fritz firmware check` reads again every
+second until it is done, for at most 30 seconds, and reports `unknown` if the
+device has not finished by then. The check
+counts as a read: the device changes nothing but the update it offers, so it
+needs no permission. The download URL is never shown. In JSON, all fields are
 present, with `null` for what the device does not report. Builds with the
 feature `write` install the offered update with `fritz firmware update`; see
 [Changes](#changes).
@@ -1065,7 +1070,7 @@ claude mcp add fritz -- fritz --host 192.168.178.1 --user agent mcp
 | ----------------------- | ----------------------------------------------------------- |
 | `fritz_overview`        | Model, firmware, uptime, connection, rights, `system` load  |
 | `fritz_internet`        | Internet connection, DNS, rates, DSL line, `dsl_details`    |
-| `fritz_firmware`        | Installed and offered firmware, auto update, last update    |
+| `fritz_firmware`        | Installed and offered firmware, auto update, last update; `check` asks the device to look for a new version first |
 | `fritz_wlan`            | Wireless networks, guest network, `clients`, `details`      |
 | `fritz_interfaces`      | LAN and WLAN counters of bytes, packets, errors; LAN ports  |
 | `fritz_traffic`         | WAN rates, utilization, totals; averages: `sample_seconds`  |
@@ -1168,9 +1173,14 @@ never sends the restart again on its own, and exits with an error after
 
 `fritz firmware update` installs the firmware update the device offers, as
 the critical change `UserInterface:X_AVM-DE_DoUpdate`. The plan shows the
-installed and the offered version and what automatic updates do. The update
-needs the token and the offered version of the plan (`--expect`), and is
-only sent while the device still offers exactly that version:
+installed and the offered version, what automatic updates do, what the
+update takes down and what to make sure of first: a current backup of the
+configuration, stable power, a wired connection and a time when nobody needs
+the network. There is no plan if the offer is not newer than the installed
+version, is not a release build, or either version is missing or cannot be
+compared. The update needs the token and the offered version of the plan
+(`--expect`), and is only sent while the device still offers exactly that
+version:
 
 ```sh
 export FRITZ_ALLOW_WRITE=1 FRITZ_ALLOW_CRITICAL=1
@@ -1183,7 +1193,7 @@ It then waits until the device runs the new version: every 10 seconds
 only `DeviceInfo:GetInfo` and the update state. Progress goes to stderr with
 the time since the update was sent: `accepted`, `installing`, `restarting`
 and the outcome. That is `updated` once the device answers with a lower
-uptime, the same serial number and the offered version, `not_updated` if it
+uptime, the same serial number and model and the offered version, `not_updated` if it
 comes back with the old one, `failed` if it reports an error, `rejected` if
 it refuses the update, or `timeout`. An update can give the device a new
 TLS certificate: if it answers with another certificate than the pinned one,

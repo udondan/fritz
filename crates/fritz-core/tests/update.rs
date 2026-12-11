@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use fritz_core::change::reboot::Wait;
-use fritz_core::change::update::{State, WARNING};
+use fritz_core::change::update::{PRECONDITIONS, State, WARNING};
 use fritz_core::change::{Changer, Error, Permit, Settings};
 use fritz_core::identity::{Identity, Targets};
 use fritz_sim::{Answer, Fixture, Injection, Options, Sim};
@@ -178,6 +178,7 @@ async fn installs_the_offered_update_and_waits_until_the_device_runs_it() {
     assert_eq!(plan.uptime, Some(760_415));
     assert_eq!(plan.class, "critical: changes UserInterface");
     assert_eq!(plan.warning, WARNING);
+    assert_eq!(plan.preconditions, PRECONDITIONS);
     assert_eq!(plan.expires_in, 300);
     assert_eq!(setup.sent(), 0);
 
@@ -222,9 +223,14 @@ async fn installs_the_offered_update_and_waits_until_the_device_runs_it() {
         ]
     );
 
-    // Sent once, then only read.
+    // Sent once, then only read; the snapshots of the plan and the update
+    // call getters alone, never the check for a new version.
     assert_eq!(setup.sent(), 1);
     let calls = setup.calls();
+    assert!(
+        !calls.iter().any(|c| c == "X_AVM-DE_CheckUpdate"),
+        "{calls:?}"
+    );
     let sent = calls.iter().position(|c| c == ACTION).unwrap();
     assert!(
         calls[sent + 1..].iter().all(|c| c.contains("Get")),
@@ -280,6 +286,7 @@ async fn tells_when_the_device_comes_back_with_the_old_version() {
         down: 2,
         error: false,
         serial: None,
+        model: None,
         certificate: false,
     });
     let mut changer = setup.changer(CRITICAL);
@@ -304,6 +311,7 @@ async fn tells_when_the_update_fails_before_the_restart() {
         down: 0,
         error: true,
         serial: None,
+        model: None,
         certificate: false,
     });
     let mut changer = setup.changer(CRITICAL);
@@ -331,6 +339,7 @@ async fn stops_when_the_device_comes_back_with_another_certificate() {
         down: 2,
         error: false,
         serial: None,
+        model: None,
         certificate: true,
     });
     let mut changer = setup.changer(CRITICAL);
@@ -644,6 +653,7 @@ async fn refuses_another_device_after_the_restart() {
         down: 1,
         error: false,
         serial: Some("AABBCC000002".to_owned()),
+        model: None,
         certificate: false,
     });
     let mut changer = setup.changer(CRITICAL);
@@ -659,6 +669,51 @@ async fn refuses_another_device_after_the_restart() {
     let last = audit.last().unwrap();
     assert_eq!(last["event"], "update_finished");
     assert_eq!(last["details"]["outcome"], "failed", "{last}");
+}
+
+#[tokio::test]
+async fn refuses_another_model_after_the_restart() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::Update {
+        installed: Some("285.08.51".to_owned()),
+        installing: 1,
+        down: 1,
+        error: false,
+        serial: None,
+        model: Some("FRITZ!Box 7590".to_owned()),
+        certificate: false,
+    });
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let error = changer
+        .wait_update(&update, FAST, |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "another model answers after the restart: \"FRITZ!Box 7590\", not \"FRITZ!Box 7690\""
+    );
+    assert_eq!(setup.sent(), 1);
+    let audit = setup.audit();
+    let last = audit.last().unwrap();
+    assert_eq!(last["event"], "update_finished");
+    assert_eq!(last["details"]["outcome"], "failed", "{last}");
+}
+
+#[tokio::test]
+async fn refuses_an_update_that_is_not_newer() {
+    for (version, reason) in [
+        ("8.25", "not newer than the installed 285.08.25"),
+        ("8.22", "not newer than the installed 285.08.25"),
+        ("8.51-beta", "cannot compare"),
+    ] {
+        let setup = Setup::offering(version, "Stopped").await;
+        let error = setup.changer(CRITICAL).plan_update().await.unwrap_err();
+        assert!(error.to_string().contains(reason), "{version}: {error}");
+        assert_eq!(setup.sent(), 0);
+        assert_eq!(setup.events(), ["refused"]);
+    }
 }
 
 #[tokio::test]

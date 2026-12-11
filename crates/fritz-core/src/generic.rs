@@ -1,6 +1,6 @@
 //! Generic access to the services of a device: describing their actions and
 //! calling those that only read. Every call is checked against the
-//! [policy](crate::policy) before anything is sent, and its answer is
+//! [policy] before anything is sent, and its answer is
 //! [redacted](crate::redact).
 
 use tr064::{Action, Client, Scpd, Service};

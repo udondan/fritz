@@ -69,6 +69,7 @@ use tr064::{ClientBuilder, Fingerprint, SecretString, Service, Url};
 
 mod auth;
 mod callmonitor;
+mod check;
 mod device;
 pub mod dns;
 mod fixture;
@@ -176,8 +177,8 @@ pub enum Injection {
     /// old version and a failed last update. With `error`, the update
     /// fails before the restart: after `installing` requests the update
     /// state is `Error`, and the device never goes down. With `serial`,
-    /// another device comes back: it answers this serial number. With
-    /// `certificate`, a simulator that serves HTTPS comes back with a new
+    /// another device comes back: it answers this serial number, and with
+    /// `model`, this model name. With `certificate`, a simulator that serves HTTPS comes back with a new
     /// certificate, like a device whose update renewed it: new connections
     /// see it, and [`Sim::fingerprint`] returns it.
     Update {
@@ -186,7 +187,17 @@ pub enum Injection {
         down: u32,
         error: bool,
         serial: Option<String>,
+        model: Option<String>,
         certificate: bool,
+    },
+    /// A call of `X_AVM-DE_CheckUpdate` of `UserInterface1` starts a check
+    /// for a new version, which the device runs after it answered: the
+    /// update state of `GetInfo` is `Started` for the next `checking`
+    /// requests, and then `UpdateAvailable` with `offered` as the version,
+    /// or `NoUpdate` without it.
+    Check {
+        checking: u32,
+        offered: Option<String>,
     },
     /// Posts of the page `page` of `/data.lua` whose form field `field` is
     /// `value` fail with 500, after the page took the form, like a page
@@ -230,6 +241,7 @@ impl Injection {
             down,
             error: false,
             serial: None,
+            model: None,
             certificate: false,
         }
     }
@@ -341,6 +353,7 @@ impl Sim {
                 requests: Vec::new(),
                 down: 0,
                 update: None,
+                check: None,
                 certificate: certificate.clone(),
             }),
         });
@@ -444,18 +457,22 @@ struct Inner {
     down: u32,
     /// A firmware update that is running.
     update: Option<Pending>,
+    /// A check for a new version that is running: the requests left and
+    /// the version it finds, see [`Injection::Check`].
+    check: Option<(u32, Option<String>)>,
     /// The certificate, if the simulator serves HTTPS.
     certificate: Option<Certificate>,
 }
 
 /// A firmware update that is running, see [`Injection::Update`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Pending {
     installed: Option<String>,
     installing: u32,
     down: u32,
     error: bool,
     serial: Option<String>,
+    model: Option<String>,
     certificate: bool,
 }
 
@@ -504,6 +521,7 @@ impl Shared {
                 _ => Duration::ZERO,
             })
             .sum();
+        inner.advance_check();
         let updating = inner.advance_update();
         let response = match *method {
             _ if updating => broken(),
@@ -612,6 +630,7 @@ impl Inner {
             if let Ok(out) = &mut result {
                 self.reboot(&service, &call.action);
                 self.start_update(&service, &call.action, out);
+                self.start_check(&service, &call.action);
             }
             result
         } else {
@@ -682,6 +701,7 @@ impl Inner {
             down,
             error,
             serial,
+            model,
             certificate,
         }) = update.cloned()
         else {
@@ -693,6 +713,7 @@ impl Inner {
             down,
             error,
             serial,
+            model,
             certificate,
         };
         let state = "NewX_AVM-DE_UpdateState";
@@ -737,20 +758,28 @@ impl Inner {
             update.down -= 1;
             return true;
         }
-        let installed = update.installed.clone();
-        let serial = update.serial.clone();
+        let update = update.clone();
         self.update = None;
-        self.finish_update(installed, serial);
+        self.finish_update(update);
         false
     }
 
     /// The state after the restart of a firmware update: `installed` is the
-    /// new version, or `None` if the update failed. With `serial`, another
-    /// device came back.
-    fn finish_update(&mut self, installed: Option<String>, serial: Option<String>) {
+    /// new version, or `None` if the update failed. With `serial` or
+    /// `model`, another device came back.
+    fn finish_update(&mut self, update: Pending) {
+        let Pending {
+            installed,
+            serial,
+            model,
+            ..
+        } = update;
         let device = &mut self.device;
         if let Some(serial) = serial {
             let _ = device.set_output("DeviceInfo1", "GetInfo", "NewSerialNumber", &serial);
+        }
+        if let Some(model) = model {
+            let _ = device.set_output("DeviceInfo1", "GetInfo", "NewModelName", &model);
         }
         let old = device
             .state("DeviceInfo1", "SoftwareVersion")
@@ -888,6 +917,7 @@ mod tests {
             requests: Vec::new(),
             down: 0,
             update: None,
+            check: None,
             certificate: None,
         }
     }

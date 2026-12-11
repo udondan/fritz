@@ -74,7 +74,10 @@ default.
   `fritz version --check`, which runs only when asked for (never in
   `fritz mcp`), asks the GitHub API over HTTPS with the system's root
   certificates for the latest release, sends nothing but a generic user
-  agent, and downloads nothing else.
+  agent, and downloads nothing else. `fritz firmware check` (and
+  `fritz_firmware` with `check`) asks the device to look for a new version,
+  so the device contacts its update server, as it does on its own for
+  automatic updates.
 - The call monitor (`fritz calls --watch`) is a stream of the device on TCP
   port 1012, without TLS and without login, which the user turns on. `fritz`
   connects only to the host of the device, sends nothing, parses the lines
@@ -129,10 +132,19 @@ installs the offered firmware as the critical change
 audit log. There is no plan without an offered update, and the update also
 needs the offered version of the plan: it is only sent while the device
 offers exactly that version, so a token never installs a version nobody
-saw. It is sent once and never again on its own, whatever the outcome.
-While it waits, it only reads `DeviceInfo:GetInfo` and the getters of
-`UserInterface`, for at most an hour, and fails if a device with another
-serial number answers.
+saw. There is no plan for an offer that is not newer than the installed
+version or not a release build, or when either version is missing or cannot
+be compared. It is sent once and never again on its own, whatever the
+outcome. While it waits, it only reads `DeviceInfo:GetInfo` and the getters
+of `UserInterface`, for at most an hour, and fails if a device with another
+serial number or another model answers.
+
+The check for a new version, `UserInterface:X_AVM-DE_CheckUpdate`, is the
+one action that is not a getter but counts as a read: the device asks its
+update server and changes nothing but the update it offers. Only the user
+calls it, with `fritz firmware check`, `fritz_firmware` with `check`, or
+`fritz tr064 call`; captures and the snapshots of changes call getters
+alone.
 
 A plan shows only the inputs of the action. A device may change other
 settings along with them, like the options of a feature it turns off, and

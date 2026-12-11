@@ -295,6 +295,19 @@ async fn reads_the_internet_and_the_firmware() {
     assert_eq!(firmware["state"], "none", "{firmware}");
     assert_eq!(firmware["installed"], "285.08.25", "{firmware}");
     assert!(firmware["offered"].is_null(), "{firmware}");
+    assert!(
+        !sim.requests()
+            .iter()
+            .any(|r| r.action.as_deref() == Some("X_AVM-DE_CheckUpdate"))
+    );
+    let checked = success(&client, "fritz_firmware", json!({"check": true})).await;
+    assert_eq!(checked["state"], "none", "{checked}");
+    let checks = sim
+        .requests()
+        .iter()
+        .filter(|r| r.authorized && r.action.as_deref() == Some("X_AVM-DE_CheckUpdate"))
+        .count();
+    assert_eq!(checks, 1);
     client.cancel().await.unwrap();
 }
 
@@ -1023,6 +1036,7 @@ mod change {
         assert_eq!(plan["device"], identity());
         assert_eq!(plan["installed"], "285.08.25", "{plan}");
         assert_eq!(plan["offered"], "8.51", "{plan}");
+        assert_eq!(plan["preconditions"].as_array().unwrap().len(), 4, "{plan}");
         assert_eq!(updates(&setup.sim), 0);
 
         let wrong = json!({"token": plan["token"], "expect": "8.50"});
@@ -1039,7 +1053,10 @@ mod change {
         // is spent too.
         let again = failure(&client, "fritz_apply_firmware_update", apply).await;
         let message = again["error"].as_str().unwrap();
-        assert!(message.contains("installs an update already"), "{message}");
+        assert!(
+            message.contains("installs an update or looks for one already"),
+            "{message}"
+        );
         assert_eq!(updates(&setup.sim), 1);
         let audit = setup.audit();
         assert!(audit.contains("\"update_progress\""), "{audit}");

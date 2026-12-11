@@ -1,8 +1,10 @@
-//! The firmware state of the simulated devices, read with getters only.
+//! The firmware state of the simulated devices, read with getters, and the
+//! check for a new version.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use fritz_core::firmware::{self, Firmware, State};
 use fritz_core::read::Reader;
@@ -25,13 +27,44 @@ async fn read(fixture: Fixture) -> (Firmware, Vec<String>) {
     let client = sim.client().build().unwrap();
     let mut reader = Reader::new(client).await.unwrap();
     let firmware = firmware::firmware(&mut reader).await.unwrap();
-    let called = sim
-        .requests()
+    (firmware, called(&sim))
+}
+
+/// The actions the simulator answered, in order.
+fn called(sim: &Sim) -> Vec<String> {
+    sim.requests()
         .into_iter()
         .filter(|r| r.authorized)
         .filter_map(|r| r.action)
-        .collect();
-    (firmware, called)
+        .collect()
+}
+
+async fn check(sim: &Sim) -> Result<Firmware, fritz_core::generic::Error> {
+    let client = sim.client().build().unwrap();
+    let mut reader = Reader::new(client).await.unwrap();
+    firmware::check(&mut reader).await
+}
+
+/// The repeater without the service `UserInterface`, in `dir`.
+fn without_interface(dir: &Path) -> Fixture {
+    let repeater = Path::new(REPEATER);
+    let description = fs::read_to_string(repeater.join("tr64desc.xml")).unwrap();
+    let start =
+        description.find("<service>\n<serviceType>urn:dslforum-org:service:UserInterface:1");
+    let start = start.unwrap();
+    let end = start + description[start..].find("</service>\n").unwrap() + "</service>\n".len();
+    let description = format!("{}{}", &description[..start], &description[end..]);
+    fs::write(dir.join("tr64desc.xml"), description).unwrap();
+    for sub in ["scpd", "responses/DeviceInfo1"] {
+        fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    for file in [
+        "scpd/deviceinfoSCPD.xml",
+        "responses/DeviceInfo1/GetInfo.json",
+    ] {
+        fs::copy(repeater.join(file), dir.join(file)).unwrap();
+    }
+    Fixture::load(dir).unwrap()
 }
 
 fn ok(out: &[(&str, &str)]) -> Answer {
@@ -130,26 +163,8 @@ async fn reports_unknown_without_the_rights() {
 
 #[tokio::test]
 async fn reports_devices_without_the_service_as_unsupported() {
-    // The repeater without the service UserInterface.
     let dir = tempfile::tempdir().unwrap();
-    let repeater = Path::new(REPEATER);
-    let description = fs::read_to_string(repeater.join("tr64desc.xml")).unwrap();
-    let start =
-        description.find("<service>\n<serviceType>urn:dslforum-org:service:UserInterface:1");
-    let start = start.unwrap();
-    let end = start + description[start..].find("</service>\n").unwrap() + "</service>\n".len();
-    let description = format!("{}{}", &description[..start], &description[end..]);
-    fs::write(dir.path().join("tr64desc.xml"), description).unwrap();
-    for sub in ["scpd", "responses/DeviceInfo1"] {
-        fs::create_dir_all(dir.path().join(sub)).unwrap();
-    }
-    for file in [
-        "scpd/deviceinfoSCPD.xml",
-        "responses/DeviceInfo1/GetInfo.json",
-    ] {
-        fs::copy(repeater.join(file), dir.path().join(file)).unwrap();
-    }
-    let (firmware, called) = read(Fixture::load(dir.path()).unwrap()).await;
+    let (firmware, called) = read(without_interface(dir.path())).await;
     assert_eq!(
         firmware,
         Firmware {
@@ -159,4 +174,109 @@ async fn reports_devices_without_the_service_as_unsupported() {
         }
     );
     assert_eq!(called, ["GetInfo"]);
+}
+
+#[tokio::test]
+async fn checks_for_a_new_version_before_reading() {
+    let fixture = Fixture::load(FIXTURE).unwrap();
+    let sim = Sim::start(fixture).await.unwrap();
+    let firmware = check(&sim).await.unwrap();
+    assert_eq!(firmware.state, State::NoUpdate);
+    assert_eq!(
+        called(&sim),
+        [
+            "X_AVM-DE_CheckUpdate",
+            "GetInfo",
+            "GetInfo",
+            "X_AVM-DE_GetInfo"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn fails_when_the_check_fails() {
+    let sim = Sim::start(Fixture::load(FIXTURE).unwrap()).await.unwrap();
+    sim.inject(Injection::fault(
+        "UserInterface1",
+        "X_AVM-DE_CheckUpdate",
+        820,
+    ));
+    let error = check(&sim).await.unwrap_err();
+    assert!(error.to_string().contains("820"), "{error}");
+    assert_eq!(called(&sim), ["X_AVM-DE_CheckUpdate"]);
+}
+
+#[tokio::test]
+async fn does_not_check_devices_without_the_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let sim = Sim::start(without_interface(dir.path())).await.unwrap();
+    let firmware = check(&sim).await.unwrap();
+    assert_eq!(firmware.state, State::Unsupported);
+    assert_eq!(called(&sim), ["GetInfo"]);
+}
+
+async fn check_within(sim: &Sim, budget: Duration) -> Firmware {
+    let client = sim.client().build().unwrap();
+    let mut reader = Reader::new(client).await.unwrap();
+    let interval = Duration::from_millis(1);
+    firmware::check_within(&mut reader, interval, budget)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn waits_until_the_device_finished_its_check() {
+    let sim = Sim::start(Fixture::load(FIXTURE).unwrap()).await.unwrap();
+    sim.inject(Injection::Check {
+        checking: 4,
+        offered: Some("285.08.60".to_owned()),
+    });
+    let firmware = check_within(&sim, Duration::from_secs(30)).await;
+    assert_eq!(firmware.state, State::Available);
+    assert_eq!(firmware.offered.as_deref(), Some("285.08.60"));
+    assert_eq!(firmware.update_state.as_deref(), Some("UpdateAvailable"));
+    let infos = called(&sim).iter().filter(|a| *a == "GetInfo").count();
+    assert!(infos > 2, "read only once: {:?}", called(&sim));
+}
+
+#[tokio::test]
+async fn finds_no_update_after_waiting() {
+    let sim = Sim::start(Fixture::load(FIXTURE).unwrap()).await.unwrap();
+    sim.inject(Injection::Check {
+        checking: 2,
+        offered: None,
+    });
+    let firmware = check_within(&sim, Duration::from_secs(30)).await;
+    assert_eq!(firmware.state, State::NoUpdate);
+    assert_eq!(firmware.update_state.as_deref(), Some("NoUpdate"));
+}
+
+#[tokio::test]
+async fn reports_unknown_when_the_check_does_not_finish() {
+    let sim = Sim::start(Fixture::load(FIXTURE).unwrap()).await.unwrap();
+    sim.inject(Injection::Check {
+        checking: u32::MAX,
+        offered: None,
+    });
+    let firmware = check_within(&sim, Duration::ZERO).await;
+    assert_eq!(firmware.state, State::Unknown);
+    assert_eq!(firmware.update_state.as_deref(), Some("Started"));
+}
+
+#[tokio::test]
+async fn checks_older_firmware_for_release_versions() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../fritz-sim/fixtures/fritzwlan-repeater-1750e/7.32"
+    );
+    let sim = Sim::start(Fixture::load(fixture).unwrap()).await.unwrap();
+    check(&sim).await.unwrap();
+    let request = sim
+        .requests()
+        .into_iter()
+        .filter(|r| r.authorized)
+        .find(|r| r.action.as_deref() == Some("X_AVM-DE_CheckUpdate"))
+        .unwrap();
+    let labor = ("NewX_AVM-DE_LaborVersion".to_owned(), String::new());
+    assert_eq!(request.arguments, [labor]);
 }
