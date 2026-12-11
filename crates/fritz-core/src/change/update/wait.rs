@@ -37,6 +37,10 @@ struct Watch {
     /// Whether the device stopped answering.
     down: bool,
     polls: u64,
+    /// The last uptime the device reported: a restart sets it back. The
+    /// install itself takes longer than a device that restarted shortly
+    /// before the update has been up.
+    uptime: Option<u64>,
 }
 
 impl Watch {
@@ -105,6 +109,7 @@ impl Changer {
             deadline: start + wait.budget,
             down: false,
             polls: 0,
+            uptime: report.uptime_before,
         };
         let mut back = false;
         // After an unknown answer, nothing shows yet that it installs.
@@ -162,14 +167,15 @@ impl Changer {
         let restarted = poll
             .info
             .uptime
-            .zip(report.uptime_before)
-            .map_or(watch.down, |(now, before)| now < before);
+            .zip(watch.uptime)
+            .map_or(watch.down, |(now, last)| now < last);
         if restarted {
             self.same_device(update, report, poll.info.serial.as_deref())?;
             report.uptime = poll.info.uptime;
             report.error = None;
             return Ok(Next::Back);
         }
+        watch.uptime = poll.info.uptime.or(watch.uptime);
         if watch.down {
             // Answers again without a restart, like after a short hiccup.
             watch.down = false;

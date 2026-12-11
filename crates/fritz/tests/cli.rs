@@ -4400,6 +4400,9 @@ mod update {
         ];
         let text = success(&setup.run(&args, "1").await);
         assert!(text.contains("accepted: "), "{text}");
+        // It returned without waiting for the install.
+        assert!(!text.contains("installing: "), "{text}");
+        assert!(!text.contains("updated: "), "{text}");
         assert_eq!(setup.sent(), 1);
     }
 
