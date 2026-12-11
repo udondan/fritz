@@ -1,7 +1,5 @@
 //! Planning and applying changes against the simulator.
 
-#![cfg(feature = "write")]
-
 use std::path::Path;
 
 use fritz_core::change::{Change, Changer, Check, Error, PLAN_NOTE, Permit, Settings, SideEffect};

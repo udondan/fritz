@@ -1,5 +1,5 @@
 //! `fritz firmware update`: installs the firmware update the device offers
-//! and waits until it runs it, in builds with the feature `write`.
+//! and waits until it runs it.
 
 use std::io::Write;
 use std::time::{Duration, Instant};

@@ -11,9 +11,10 @@ not in a public issue.
 `fritz` talks to a device that controls a home network, so it is careful by
 default.
 
-- Release builds are read-only. They can't send any action that changes the
-  device. Changes need a build with the feature `write`, and then pass every
-  check under [Changes](#changes) before anything is sent.
+- `fritz` only reads by default. It sends no action that changes the device
+  unless changes are allowed at run time with `FRITZ_ALLOW_WRITE=1` (or
+  `fritz mcp --write`), and then only after every check under
+  [Changes](#changes) has passed.
 - Every action has a class, taken from its name and arguments in the service
   description before anything is sent: `read`, `personal` (call lists, phone
   books, voice messages, the event log), `secret` (getters that could return
@@ -97,12 +98,12 @@ default.
 
 ### Changes
 
-In builds with the feature `write`, `fritz change` plans and applies changes,
-and so do the MCP tools `fritz_plan_change` and `fritz_apply_change`.
-`fritz mcp` only offers these tools with `FRITZ_ALLOW_WRITE=1`. A change is
-only sent if all of these hold:
+`fritz change` plans and applies changes, and so do the MCP tools
+`fritz_plan_change` and `fritz_apply_change`. `fritz mcp` only offers these
+tools with `--write` or `FRITZ_ALLOW_WRITE=1`. A change is only sent if all of
+these hold:
 
-1. The action is `write` and `FRITZ_ALLOW_WRITE=1` is set, or it is
+1. The action is `write` and `FRITZ_ALLOW_WRITE=1` (or `fritz mcp --write`) is set, or it is
    `critical` and `FRITZ_ALLOW_CRITICAL=1` is set as well. Getters are never
    changes.
 2. The arguments are exactly the inputs of the action, each once.

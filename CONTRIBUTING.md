@@ -22,8 +22,8 @@ toolchain first in PATH, like CI, also for clippy and rustfmt
 (`scripts/stable-toolchain.sh`). An older toolchain, like Homebrew's, misses
 new lints that then fail in CI.
 
-`mise run lint` runs `cargo fmt --check` and clippy with `-D warnings`, once
-without features and once with `--all-features`. The workspace enables
+`mise run lint` runs `cargo fmt --check` and clippy with `-D warnings`. The
+workspace enables
 `clippy::pedantic` and forbids `unsafe_code`.
 
 The pre-commit hook needs qlty and `jq`. Like CI, it blocks a commit on lint
@@ -56,17 +56,13 @@ All tests run against recorded fixtures and the simulator in `fritz-sim`, a
 fake TR-064 server on loopback. Tests must not reach the network except
 loopback, and CI never talks to a real device.
 
-`mise run test` runs `cargo test --workspace --all-features`, and then the test
-`cannot_change_without_the_feature_write` without features, which shows that
-default builds cannot change anything.
+`mise run test` runs `cargo test --workspace`.
 
 One test:
 
 ```sh
 cargo test -p <crate> --test <file> -- <name>
 ```
-
-Add `--all-features` for code behind the feature `write`.
 
 The tool list of the MCP server is checked against
 `crates/fritz/tests/data/mcp-tools.json`. After changing tools, rewrite it,

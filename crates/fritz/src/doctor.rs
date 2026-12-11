@@ -33,7 +33,6 @@ const RIGHTS: &str = "Rights";
 const TWO_FACTOR: &str = "Two-factor";
 const WEB: &str = "Web interface";
 const SMART_HOME: &str = "Smart Home";
-#[cfg(feature = "write")]
 const CHANGES: &str = "Changes";
 
 /// The checks in their order.
@@ -48,7 +47,6 @@ const CHECKS: &[&str] = &[
     TWO_FACTOR,
     WEB,
     SMART_HOME,
-    #[cfg(feature = "write")]
     CHANGES,
 ];
 
@@ -150,14 +148,12 @@ async fn checks(context: &Context) -> Vec<Check> {
     };
     checks.push(Check::ok(LOGIN, logged_in(&target)));
     checks.push(doctor::rights(RIGHTS, &capabilities.rights));
-    let changes = cfg!(feature = "write");
     checks.push(doctor::two_factor(
         TWO_FACTOR,
         capabilities.two_factor,
-        changes,
+        true,
     ));
     checks.extend(web(context).await);
-    #[cfg(feature = "write")]
     checks.push(self::changes(context).await);
     checks
 }
@@ -371,7 +367,6 @@ fn smart_home_check(devices: Result<Vec<Device>, session::Error>) -> Check {
 
 /// Whether changes to the device are allowed: the environment, and the
 /// allow and deny lists of the configuration.
-#[cfg(feature = "write")]
 async fn changes(context: &Context) -> Check {
     use fritz_core::change::{self, ENV_ALLOW_WRITE, Permit};
 
@@ -386,7 +381,6 @@ async fn changes(context: &Context) -> Check {
 }
 
 /// The check of whether the device may be changed.
-#[cfg(feature = "write")]
 fn changes_check(verdict: anyhow::Result<fritz_core::identity::Verdict>) -> Check {
     use fritz_core::identity::Verdict;
 
@@ -481,7 +475,6 @@ mod tests {
         assert_eq!(smart_home_check(status(500)).status, Status::Fail);
     }
 
-    #[cfg(feature = "write")]
     #[test]
     fn checks_whether_changes_are_allowed() {
         use fritz_core::identity::Verdict;

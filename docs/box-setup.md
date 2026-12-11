@@ -43,9 +43,9 @@ your box, please open an issue.
 
 > **The FRITZ!Box has no read-only permission.** **FRITZ!Box Einstellungen**
 > allows changing settings as well. `fritz` itself makes sure it only reads:
-> it can't send any action that changes the box, unless it was built with
-> write support and you allowed it explicitly, and release builds don't include
-> it. Treat the password of this user like the password of your FRITZ!Box.
+> it can't send any action that changes the box unless you allow changes
+> explicitly (`FRITZ_ALLOW_WRITE=1` and the box on the allow list). Treat the
+> password of this user like the password of your FRITZ!Box.
 
 ## 3. Leave the confirmation of changes on
 

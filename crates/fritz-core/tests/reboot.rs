@@ -1,7 +1,5 @@
 //! Restarting a device against the simulator.
 
-#![cfg(feature = "write")]
-
 use std::time::Duration;
 
 use fritz_core::change::reboot::{State, WARNING, Wait};

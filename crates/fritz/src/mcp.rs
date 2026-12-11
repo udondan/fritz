@@ -14,9 +14,9 @@
 //! from the cache, if the device description names the same firmware, and
 //! stay in memory for the lifetime of the server.
 //!
-//! In builds with the feature `write` and with `FRITZ_ALLOW_WRITE=1`, it
-//! also offers `fritz_plan_change` and `fritz_apply_change`, which pass the
-//! same checks as `fritz change`.
+//! With `--write` or `FRITZ_ALLOW_WRITE=1`, it also offers
+//! `fritz_plan_change` and `fritz_apply_change`, which pass the same checks
+//! as `fritz change`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -25,7 +25,6 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use fritz_core::capabilities;
 use fritz_core::capture::short_id;
-#[cfg(feature = "write")]
 use fritz_core::change::{self, Changer, Permit, Settings};
 use fritz_core::diagnose::{self, ROUTER, System};
 use fritz_core::dns;
@@ -97,8 +96,8 @@ fritz_describe_action and fritz_call_action for anything else. Errors with a sta
 busy or blocked carry retry_after in seconds.";
 
 /// Serves the tools on stdin and stdout until the client disconnects.
-pub(crate) async fn serve(context: Context, personal: bool) -> anyhow::Result<()> {
-    let server = Server::new(context, personal)
+pub(crate) async fn serve(context: Context, personal: bool, write: bool) -> anyhow::Result<()> {
+    let server = Server::new(context, personal, write)
         .serve(rmcp::transport::stdio())
         .await
         .context("cannot start the MCP server")?;
@@ -115,6 +114,8 @@ pub(crate) struct Server {
     personal: bool,
     /// Whether the tools that change the device are offered.
     changes: bool,
+    /// The kinds of changes allowed: the environment, or `--write`.
+    permit: Permit,
     tool_router: ToolRouter<Self>,
 }
 
@@ -360,7 +361,6 @@ pub(crate) struct CallQuery {
 }
 
 /// A change of the device.
-#[cfg(feature = "write")]
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct ChangeQuery {
     /// Like `WLANConfiguration1`.
@@ -373,7 +373,6 @@ pub(crate) struct ChangeQuery {
 }
 
 /// A planned change and its token.
-#[cfg(feature = "write")]
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct ApplyQuery {
     #[serde(flatten)]
@@ -383,7 +382,6 @@ pub(crate) struct ApplyQuery {
 }
 
 /// A planned firmware update.
-#[cfg(feature = "write")]
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct UpdateQuery {
     /// The token that `fritz_plan_firmware_update` returned.
@@ -425,16 +423,14 @@ struct BookContact {
 
 #[tool_router]
 impl Server {
-    pub(crate) fn new(context: Context, personal: bool) -> Self {
+    pub(crate) fn new(context: Context, personal: bool, write: bool) -> Self {
         let mut tool_router = Self::tool_router();
         if personal {
             tool_router.merge(Self::personal_router());
         }
-        #[cfg(feature = "write")]
-        let changes = Permit::from_env().write;
-        #[cfg(not(feature = "write"))]
-        let changes = false;
-        #[cfg(feature = "write")]
+        let mut permit = Permit::from_env();
+        permit.write |= write;
+        let changes = permit.write;
         if changes {
             tool_router.merge(Self::change_router());
         }
@@ -443,6 +439,7 @@ impl Server {
             reader: Arc::default(),
             personal,
             changes,
+            permit,
             tool_router,
         }
     }
@@ -522,7 +519,8 @@ impl Server {
         self.respond(async {
             let mut reader = self.reader().await?;
             if query.check {
-                return Ok(firmware::check(&mut reader).await?);
+                let dir = state_dir()?;
+                return Ok(change::check_firmware(&mut reader, &dir, "mcp").await?);
             }
             Ok(firmware::firmware(&mut reader).await?)
         })
@@ -980,7 +978,6 @@ impl Server {
 
 /// The tools that change the device, offered in builds with the feature
 /// `write` and with `FRITZ_ALLOW_WRITE=1`.
-#[cfg(feature = "write")]
 #[tool_router(router = change_router)]
 impl Server {
     #[tool(
@@ -1067,19 +1064,24 @@ impl Server {
     }
 }
 
+/// The directory of the tokens and the audit log: `FRITZ_STATE_DIR` or the
+/// state directory of the user.
+fn state_dir() -> anyhow::Result<std::path::PathBuf> {
+    std::env::var_os("FRITZ_STATE_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(change::default_dir)
+        .context("cannot find the home directory, set FRITZ_STATE_DIR")
+}
+
 impl Server {
     /// A changer of the device, with the permit of the environment, the
     /// lists of the configuration and the state directory of
     /// `FRITZ_STATE_DIR` or the user. It reads the identity of the device
     /// again for every change.
-    #[cfg(feature = "write")]
     async fn changer(&self) -> anyhow::Result<Changer> {
-        let dir = std::env::var_os("FRITZ_STATE_DIR")
-            .map(std::path::PathBuf::from)
-            .or_else(change::default_dir)
-            .context("cannot find the home directory, set FRITZ_STATE_DIR")?;
+        let dir = state_dir()?;
         let settings = Settings {
-            permit: Permit::from_env(),
+            permit: self.permit,
             targets: self.context.write_targets().clone(),
             dir,
             source: "mcp",

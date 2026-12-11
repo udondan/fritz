@@ -1,7 +1,5 @@
 //! Installing a firmware update against the simulator.
 
-#![cfg(feature = "write")]
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 

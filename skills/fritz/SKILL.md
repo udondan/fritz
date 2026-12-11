@@ -99,15 +99,14 @@ with `--no-cache`, or run `fritz cache clear`.
   user asks about them, and show no more than the question needs.
 - Do not try to change settings, not even through `tr064 call`. If the user
   wants a change, tell them where to make it in the web interface.
-- A restart is a change too. Builds with the feature `write` have `fritz
-  reboot`, which takes down internet, WLAN and telephony for minutes. Run it
-  only when the user asks for a restart of that device: run `fritz reboot`
+- A restart is a change too. `fritz reboot` takes down internet, WLAN and
+  telephony for minutes. Run it only when the user asks for a restart of
+  that device: run `fritz reboot`
   without `--token` first, show the plan and its warning, and pass the
   token with `--wait` only after the user confirms. Never repeat it after
   `timeout` or `unknown`; tell the user instead.
-- A firmware update is a change too. Builds with the feature `write` have
-  `fritz firmware update`, which takes the device down for several minutes.
-  Run it only when the user asks to install the update: run it without
+- A firmware update is a change too. `fritz firmware update` takes the
+  device down for several minutes. Run it only when the user asks to install the update: run it without
   `--token` first, show the plan with its preconditions (backup, stable
   power, wired connection, a time when nobody needs internet, WLAN or
   telephony), and pass `--token` with `--expect <offered

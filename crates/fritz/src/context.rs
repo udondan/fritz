@@ -103,7 +103,6 @@ impl Context {
     }
 
     /// The devices that may and may never be changed.
-    #[cfg(feature = "write")]
     pub(crate) fn write_targets(&self) -> &fritz_core::identity::Targets {
         &self.config.write
     }

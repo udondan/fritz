@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
+use fritz_core::change;
 use fritz_core::firmware::{self, Firmware, State};
 use fritz_core::read::Reader;
 use fritz_sim::{Answer, Fixture, Injection, Sim};
@@ -204,6 +205,70 @@ async fn fails_when_the_check_fails() {
     let error = check(&sim).await.unwrap_err();
     assert!(error.to_string().contains("820"), "{error}");
     assert_eq!(called(&sim), ["X_AVM-DE_CheckUpdate"]);
+}
+
+/// The lines of the audit log in `dir`.
+fn audit(dir: &Path) -> Vec<serde_json::Value> {
+    fs::read_to_string(dir.join("audit.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn logs_the_check_in_the_audit_log() {
+    let sim = Sim::start(Fixture::load(FIXTURE).unwrap()).await.unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let client = sim.client().build().unwrap();
+    let mut reader = Reader::new(client).await.unwrap();
+    let firmware = change::check_firmware(&mut reader, state.path(), "test")
+        .await
+        .unwrap();
+    assert_eq!(firmware.state, State::NoUpdate);
+    sim.inject(Injection::fault(
+        "UserInterface1",
+        "X_AVM-DE_CheckUpdate",
+        820,
+    ));
+    let error = change::check_firmware(&mut reader, state.path(), "test")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("820"), "{error}");
+
+    let lines = audit(state.path());
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let checked = &lines[0];
+    assert_eq!(checked["event"], "firmware_checked", "{checked}");
+    assert_eq!(checked["source"], "test", "{checked}");
+    assert_eq!(checked["service"], "UserInterface1", "{checked}");
+    assert_eq!(checked["action"], "X_AVM-DE_CheckUpdate", "{checked}");
+    assert!(checked["device"].is_string(), "{checked}");
+    assert_eq!(checked["details"]["state"], "none", "{checked}");
+    assert_eq!(checked["details"]["installed"], "285.08.25", "{checked}");
+    assert!(checked["details"].get("offered").is_none(), "{checked}");
+    assert!(checked.get("error").is_none(), "{checked}");
+    let failed = &lines[1];
+    assert!(
+        failed["error"].as_str().unwrap().contains("820"),
+        "{failed}"
+    );
+    assert!(failed.get("details").is_none(), "{failed}");
+}
+
+#[tokio::test]
+async fn checks_even_when_the_audit_log_cannot_be_written() {
+    let sim = Sim::start(Fixture::load(FIXTURE).unwrap()).await.unwrap();
+    let state = tempfile::tempdir().unwrap();
+    // A file where the directory should be.
+    let file = state.path().join("file");
+    fs::write(&file, "").unwrap();
+    let client = sim.client().build().unwrap();
+    let mut reader = Reader::new(client).await.unwrap();
+    let firmware = change::check_firmware(&mut reader, &file, "test")
+        .await
+        .unwrap();
+    assert_eq!(firmware.state, State::NoUpdate);
 }
 
 #[tokio::test]

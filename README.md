@@ -24,8 +24,8 @@ status and settings of a FRITZ!Box router.
 
 > [!WARNING]
 > **Early release.** Reading works over TR-064 and the Smart Home REST API.
-> Released builds cannot change anything; changing settings needs the cargo
-> feature `write` and several explicit opt-ins (see [SECURITY.md](https://github.com/udondan/fritz/blob/main/SECURITY.md)).
+> `fritz` only reads unless you opt in: changing settings needs
+> `FRITZ_ALLOW_WRITE=1`, the device on an allow list and a planned token (see [SECURITY.md](https://github.com/udondan/fritz/blob/main/SECURITY.md)).
 
 ## Contents
 
@@ -286,10 +286,11 @@ The device looks in the background; `fritz firmware check` reads again every
 second until it is done, for at most 30 seconds, and reports `unknown` if the
 device has not finished by then. The check
 counts as a read: the device changes nothing but the update it offers, so it
-needs no permission. The download URL is never shown. In JSON, all fields are
-present, with `null` for what the device does not report. Builds with the
-feature `write` install the offered update with `fritz firmware update`; see
-[Changes](#changes).
+needs no permission. Each check is logged in the audit log (`firmware_checked`,
+with the state it found or its error; `--state-dir` or `FRITZ_STATE_DIR` sets
+where). The download URL is never shown. In JSON, all fields are present, with
+`null` for what the device does not report. `fritz firmware update` installs
+the offered update; see [Changes](#changes).
 
 ```console
 $ fritz firmware
@@ -1028,17 +1029,16 @@ every upgrade.
 
 ### Version and updates
 
-`fritz version` shows the version, the commit, the build date, the target
-and whether the build has the feature `write`. Add `--output json` or
+`fritz version` shows the version, the commit, the build date and the
+target. Add `--output json` or
 `--output yaml` for bug reports and scripts. `fritz --version` prints only the version.
 
 ```console
 $ fritz version
-Version   0.1.1
-Commit    0123456789ab
-Built     2026-11-23
-Target    aarch64-apple-darwin
-Features  none
+Version  0.1.1
+Commit   0123456789ab
+Built    2026-11-23
+Target   aarch64-apple-darwin
 ```
 
 `fritz version --check` asks GitHub for the latest release of `fritz`,
@@ -1135,12 +1135,11 @@ with `docker mcp secret set`. The container must be able to reach the box.
 
 ## Changes
 
-Release builds only read. Builds with the feature `write` add `fritz change`,
-which plans a change, shows the current and the new values, and applies it
-with the token of the plan:
+`fritz` only reads unless changes are allowed with `FRITZ_ALLOW_WRITE=1`.
+`fritz change` plans a change, shows the current and the new values, and
+applies it with the token of the plan:
 
 ```sh
-cargo build -p fritz --features write
 fritz change identity        # add it to [write] allow in the configuration
 FRITZ_ALLOW_WRITE=1 fritz change plan WLANConfiguration3 SetEnable NewEnable=0
 FRITZ_ALLOW_WRITE=1 fritz change apply WLANConfiguration3 SetEnable NewEnable=0 --token <token>
@@ -1207,7 +1206,7 @@ firmware update` never sends the update again on its own, and exits with an erro
 (`update_progress`, `update_finished`); `FRITZ_LOG=debug` also logs every
 read while it waits.
 
-With `FRITZ_ALLOW_WRITE=1`, `fritz mcp` of such a build also offers
+With `--write` or `FRITZ_ALLOW_WRITE=1`, `fritz mcp` also offers
 `fritz_plan_change` and `fritz_apply_change`, which work the same way, and,
 with `FRITZ_ALLOW_CRITICAL=1`, `fritz_plan_firmware_update` and
 `fritz_apply_firmware_update`. The latter returns once the device accepted

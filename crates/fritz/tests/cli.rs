@@ -155,19 +155,12 @@ fn prints_the_build() {
     assert!(output.status.success(), "{}", stderr(&output));
     let build: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
     assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(
-        build["features"],
-        serde_json::json!(if cfg!(feature = "write") {
-            vec!["write"]
-        } else {
-            Vec::<&str>::new()
-        })
-    );
+    assert!(build.get("features").is_none());
     assert!(build["target"].as_str().is_some_and(|t| !t.is_empty()));
     assert!(build.get("latest").is_none());
     let text = stdout(&fritz(&["version", "--output", "text"]));
     assert!(
-        text.starts_with(&format!("Version   {}\n", env!("CARGO_PKG_VERSION"))),
+        text.starts_with(&format!("Version  {}\n", env!("CARGO_PKG_VERSION"))),
         "{text}"
     );
     let yaml = stdout(&fritz(&["version", "--output", "yaml"]));
@@ -2308,19 +2301,7 @@ async fn reports_a_missing_smart_home_api() {
     assert_eq!(sim.requests().last().unwrap().path, "/login_sid.lua");
 }
 
-/// Builds without the feature `write` have no command to change anything.
-#[cfg(not(feature = "write"))]
-#[test]
-fn cannot_change_without_the_feature_write() {
-    let error = failure(&fritz(&["change", "identity"]));
-    assert!(
-        error.contains("unrecognized subcommand 'change'"),
-        "{error}"
-    );
-}
-
-/// `fritz change`, in builds with the feature `write`.
-#[cfg(feature = "write")]
+/// `fritz change`.
 mod change {
     use fritz_core::identity::Identity;
 
@@ -2593,8 +2574,7 @@ mod change {
     }
 }
 
-/// `fritz reboot`, in builds with the feature `write`.
-#[cfg(feature = "write")]
+/// `fritz reboot`.
 mod reboot {
     use fritz_core::identity::Identity;
     use fritz_sim::Injection;
@@ -2815,8 +2795,11 @@ async fn checks_for_a_new_firmware_version() {
     let sim = fritz_sim::Sim::start(fixture).await.unwrap();
     let password = Some(fritz_sim::PASSWORD);
 
+    let state = tempfile::tempdir().unwrap();
+    let dir = state.path().to_str().unwrap();
     // A read: no FRITZ_ALLOW_WRITE, no token, no allow list.
-    let json = success(&run(&sim, &["-o", "json", "firmware", "check"], password).await);
+    let args = ["-o", "json", "firmware", "check", "--state-dir", dir];
+    let json = success(&run(&sim, &args, password).await);
     let firmware: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(firmware["state"], "none", "{firmware}");
     assert_eq!(firmware["installed"], "285.08.25", "{firmware}");
@@ -2844,8 +2827,26 @@ async fn checks_for_a_new_firmware_version() {
         "X_AVM-DE_CheckUpdate",
         820,
     ));
-    let error = failure(&run(&sim, &["firmware", "check"], password).await);
+    let error = failure(&run(&sim, &["firmware", "check", "--state-dir", dir], password).await);
     assert!(error.contains("cannot check for a new version"), "{error}");
+
+    // Both checks are logged, the failed one with its error.
+    let audit = std::fs::read_to_string(state.path().join("audit.jsonl")).unwrap();
+    let lines: Vec<serde_json::Value> = audit
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{audit}");
+    assert_eq!(lines[0]["event"], "firmware_checked", "{audit}");
+    assert_eq!(lines[0]["source"], "cli", "{audit}");
+    assert_eq!(lines[0]["action"], "X_AVM-DE_CheckUpdate", "{audit}");
+    assert_eq!(lines[0]["details"]["installed"], "285.08.25", "{audit}");
+    assert!(lines[0].get("error").is_none(), "{audit}");
+    assert!(
+        lines[1]["error"].as_str().unwrap().contains("820"),
+        "{audit}"
+    );
+    assert!(lines[1].get("details").is_none(), "{audit}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -4001,7 +4002,6 @@ async fn doctor_checks_the_setup() {
     );
 }
 
-#[cfg(feature = "write")]
 #[tokio::test(flavor = "multi_thread")]
 async fn doctor_checks_whether_changes_are_allowed() {
     let sim = fritz_sim::Sim::start(fritz_sim::Fixture::load(FIXTURE).unwrap())
@@ -4265,8 +4265,7 @@ fn mcp_reports_context_errors() {
     );
 }
 
-/// `fritz firmware update`, in builds with the feature `write`.
-#[cfg(feature = "write")]
+/// `fritz firmware update`.
 mod update {
     use std::collections::BTreeMap;
 

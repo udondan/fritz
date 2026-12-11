@@ -47,7 +47,6 @@ struct Build {
     commit: Option<&'static str>,
     built: &'static str,
     target: &'static str,
-    features: Vec<&'static str>,
 }
 
 impl Build {
@@ -57,10 +56,6 @@ impl Build {
             commit: option_env!("FRITZ_BUILD_COMMIT"),
             built: env!("FRITZ_BUILD_DATE"),
             target: env!("FRITZ_BUILD_TARGET"),
-            features: [("write", cfg!(feature = "write"))]
-                .into_iter()
-                .filter_map(|(name, on)| on.then_some(name))
-                .collect(),
         }
     }
 }
@@ -117,17 +112,11 @@ pub(crate) async fn run(check: bool, format: Format, out: &mut impl Write) -> an
 
 fn pairs(report: &Report) -> Vec<(&'static str, Option<String>)> {
     let build = &report.build;
-    let features = if build.features.is_empty() {
-        "none".to_owned()
-    } else {
-        build.features.join(", ")
-    };
     let mut pairs = vec![
         ("Version", Some(build.version.to_owned())),
         ("Commit", Some(build.commit.unwrap_or("unknown").to_owned())),
         ("Built", Some(build.built.to_owned())),
         ("Target", Some(build.target.to_owned())),
-        ("Features", Some(features)),
     ];
     if let Some(latest) = &report.latest {
         let state = if latest.newer {
@@ -419,14 +408,12 @@ mod tests {
                 commit: None,
                 built: "2026-11-23",
                 target: "aarch64-apple-darwin",
-                features: Vec::new(),
             },
             latest: None,
         };
         let printed = text(|out| status::pairs(&pairs(&report), out));
-        assert!(printed.contains("Commit    unknown\n"), "{printed}");
-        assert!(printed.contains("Features  none\n"), "{printed}");
-        report.build.features = vec!["write"];
+        assert!(printed.contains("Commit   unknown\n"), "{printed}");
+        assert!(!printed.contains("Features"), "{printed}");
         report.latest = Some(Latest {
             version: "0.2.0".into(),
             newer: true,
@@ -434,14 +421,13 @@ mod tests {
             notes: vec!["## 0.2.0".into(), "* \u{1b}[31mred".into()],
         });
         let printed = text(|out| status::pairs(&pairs(&report), out));
-        assert!(printed.contains("Features  write\n"), "{printed}");
         assert!(
-            printed.contains("Latest    0.2.0 (a newer version is available)\n"),
+            printed.contains("Latest   0.2.0 (a newer version is available)\n"),
             "{printed}"
         );
-        assert!(printed.contains("Notes     ## 0.2.0\n"), "{printed}");
+        assert!(printed.contains("Notes    ## 0.2.0\n"), "{printed}");
         assert!(
-            printed.contains("          * \u{FFFD}[31mred\n"),
+            printed.contains("         * \u{FFFD}[31mred\n"),
             "{printed}"
         );
         report.latest.as_mut().unwrap().newer = false;
