@@ -158,9 +158,11 @@ pub(super) struct Probe {
 /// What `DeviceInfo:GetInfo` answers.
 #[derive(Debug)]
 pub(super) struct Info {
-    model: Option<String>,
+    pub(super) model: Option<String>,
     pub(super) serial: Option<String>,
-    uptime: Option<u64>,
+    pub(super) uptime: Option<u64>,
+    /// The installed firmware, like `285.08.25`.
+    pub(super) version: Option<String>,
 }
 
 impl Probe {
@@ -188,6 +190,7 @@ impl Probe {
             model: get("NewModelName").map(|v| redact::value("NewModelName", &v)),
             serial: get("NewSerialNumber"),
             uptime: get("NewUpTime").and_then(|v| v.parse().ok()),
+            version: get("NewSoftwareVersion"),
         })
     }
 }
@@ -235,7 +238,7 @@ impl Changer {
             Err(error) => return Err(self.refuse(change, error)),
         };
         let (outcome, error) = match self.send(&checked, change, token).await {
-            Ok(service) => {
+            Ok((service, _)) => {
                 // Logged as sending already, so a failed log loses nothing.
                 let _ = self.log(Event::Applied, subject(&service, ACTION, &[]), None, None);
                 (State::Accepted, None)

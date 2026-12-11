@@ -282,7 +282,9 @@ tell, for example after a failed check) or `unsupported` (the device has no
 update service). What the device does not report is `unknown`, never `none`.
 It only reads what the device knows; it never asks the device to check for a
 new version. The download URL is never shown. In JSON, all fields are
-present, with `null` for what the device does not report.
+present, with `null` for what the device does not report. Builds with the
+feature `write` install the offered update with `fritz firmware update`; see
+[Changes](#changes).
 
 ```console
 $ fritz firmware
@@ -1164,8 +1166,38 @@ restart was sent. Then the device may or may not restart. `fritz reboot`
 never sends the restart again on its own, and exits with an error after
 `timeout` and `unknown`.
 
+`fritz firmware update` installs the firmware update the device offers, as
+the critical change `UserInterface:X_AVM-DE_DoUpdate`. The plan shows the
+installed and the offered version and what automatic updates do. The update
+needs the token and the offered version of the plan (`--expect`), and is
+only sent while the device still offers exactly that version:
+
+```sh
+export FRITZ_ALLOW_WRITE=1 FRITZ_ALLOW_CRITICAL=1
+fritz firmware update                                # plan: versions, warning, token
+fritz firmware update --token <token> --expect 8.51  # install and wait until it runs 8.51
+```
+
+It then waits until the device runs the new version: every 10 seconds
+(`--interval`) for at most 30 minutes (`--budget`, at most `1h`), reading
+only `DeviceInfo:GetInfo` and the update state. Progress goes to stderr with
+the time since the update was sent: `accepted`, `installing`, `restarting`
+and the outcome. That is `updated` once the device answers with a lower
+uptime, the same serial number and the offered version, `not_updated` if it
+comes back with the old one, `failed` if it reports an error, `rejected` if
+it refuses the update, or `timeout`. When the connection breaks while the
+update is sent, the device may or may not update: the first state is then
+`unknown`, and it waits all the same. `fritz firmware update` never sends the update
+again on its own, and exits with an error unless the outcome is `updated`
+(or `accepted` with `--no-wait`). Every step is in the audit log
+(`update_progress`, `update_finished`); `FRITZ_LOG=debug` also logs every
+read while it waits.
+
 With `FRITZ_ALLOW_WRITE=1`, `fritz mcp` of such a build also offers
-`fritz_plan_change` and `fritz_apply_change`, which work the same way.
+`fritz_plan_change` and `fritz_apply_change`, which work the same way, and,
+with `FRITZ_ALLOW_CRITICAL=1`, `fritz_plan_firmware_update` and
+`fritz_apply_firmware_update`. The latter returns once the device accepted
+the update; `fritz_firmware` shows later whether it runs the new version.
 
 Changes are only made to devices on the allow list, and never to those on the
 deny list. See [SECURITY.md](https://github.com/udondan/fritz/blob/main/SECURITY.md#changes) for all checks.

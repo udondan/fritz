@@ -4225,3 +4225,259 @@ fn mcp_reports_context_errors() {
         stderr(&output)
     );
 }
+
+/// `fritz firmware update`, in builds with the feature `write`.
+#[cfg(feature = "write")]
+mod update {
+    use std::collections::BTreeMap;
+
+    use fritz_core::identity::Identity;
+    use fritz_sim::{Answer, Injection};
+
+    use super::*;
+
+    const ACTION: &str = "X_AVM-DE_DoUpdate";
+
+    /// A FRITZ!Box 7690 with 8.25 that offers 8.51, with the profile `box`
+    /// that allows changes to it.
+    struct Setup {
+        sim: fritz_sim::Sim,
+        dir: tempfile::TempDir,
+    }
+
+    impl Setup {
+        async fn new() -> Self {
+            let out: BTreeMap<String, String> = [
+                ("NewPasswordRequired", "0"),
+                ("NewPasswordUserSelectable", "1"),
+                ("NewUpgradeAvailable", "1"),
+                ("NewWarrantyDate", "0001-01-01T00:00:00"),
+                ("NewX_AVM-DE_BuildType", "Release"),
+                (
+                    "NewX_AVM-DE_DownloadURL",
+                    "http://download.example/FRITZ.Box_7690-08.51.image",
+                ),
+                ("NewX_AVM-DE_InfoURL", "http://download.example/info_de.txt"),
+                ("NewX_AVM-DE_SetupAssistantStatus", "1"),
+                ("NewX_AVM-DE_UpdateState", "Stopped"),
+                ("NewX_AVM-DE_Version", "8.51"),
+            ]
+            .into_iter()
+            .map(|(n, v)| (n.to_owned(), v.to_owned()))
+            .collect();
+            let fixture = fritz_sim::Fixture::bundled("fritzbox-7690/8.25")
+                .unwrap()
+                .with_answer("UserInterface1", "GetInfo", None, Answer::Ok(out));
+            let setup = Self {
+                sim: fritz_sim::Sim::start(fixture).await.unwrap(),
+                dir: tempfile::tempdir().unwrap(),
+            };
+            let identity =
+                Identity::of("uuid:00000000-0000-4000-8000-000000000001", "AABBCC000001");
+            let config = format!(
+                "[profile.box]\nhost = \"{}\"\nusername = \"{}\"\n\n[write]\nallow = [\"{identity}\"]\n",
+                setup.sim.url(),
+                fritz_sim::USERNAME,
+            );
+            std::fs::write(setup.dir.path().join("config.toml"), config).unwrap();
+            setup
+        }
+
+        /// Runs `fritz --profile box firmware update` with the password, the
+        /// configuration, a state directory and `critical` as
+        /// `FRITZ_ALLOW_CRITICAL`.
+        async fn run(&self, args: &[&str], critical: &str) -> Output {
+            let mut all = strings(&["--profile", "box", "firmware", "update"]);
+            all.extend(strings(args));
+            let dir = self.dir.path();
+            let env = [
+                ("FRITZ_PASSWORD", fritz_sim::PASSWORD.to_owned()),
+                (
+                    "FRITZ_CONFIG",
+                    dir.join("config.toml").display().to_string(),
+                ),
+                ("FRITZ_STATE_DIR", dir.join("state").display().to_string()),
+                ("FRITZ_ALLOW_WRITE", "1".to_owned()),
+                ("FRITZ_ALLOW_CRITICAL", critical.to_owned()),
+            ];
+            let env = env.into_iter().map(|(n, v)| (n.to_owned(), v)).collect();
+            fritz_blocking(all, env, "").await
+        }
+
+        /// Plans the update, and returns the token.
+        async fn plan(&self) -> String {
+            let output = self.run(&["--output", "json"], "1").await;
+            let plan: serde_json::Value = serde_json::from_str(&success(&output)).unwrap();
+            assert_eq!(plan["offered"], "8.51", "{plan}");
+            plan["token"].as_str().unwrap().to_owned()
+        }
+
+        /// Updates with a new token and waits at most `budget`.
+        async fn update(&self, budget: &str) -> Output {
+            let token = self.plan().await;
+            let args = [
+                "--output",
+                "json",
+                "--token",
+                &token,
+                "--expect",
+                "8.51",
+                "--interval",
+                "10ms",
+                "--budget",
+                budget,
+            ];
+            self.run(&args, "1").await
+        }
+
+        fn sent(&self) -> usize {
+            let requests = self.sim.requests();
+            let sent = requests
+                .iter()
+                .filter(|r| r.action.as_deref() == Some(ACTION));
+            sent.count()
+        }
+
+        /// The events in the audit log.
+        fn events(&self) -> Vec<String> {
+            let audit = self.dir.path().join("state").join("audit.jsonl");
+            std::fs::read_to_string(audit)
+                .unwrap_or_default()
+                .lines()
+                .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+                .map(|e| e["event"].as_str().unwrap().to_owned())
+                .collect()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plans_the_update() {
+        let setup = Setup::new().await;
+        let plan = success(&setup.run(&["--output", "text"], "1").await);
+        assert!(plan.contains("FRITZ!Box 7690"), "{plan}");
+        assert!(plan.contains("285.08.25"), "{plan}");
+        assert!(plan.contains("offered"), "{plan}");
+        assert!(plan.contains("internet, WLAN and telephony"), "{plan}");
+        assert!(plan.contains("(valid for 300 s)"), "{plan}");
+        assert!(plan.contains("--expect 8.51"), "{plan}");
+        assert_eq!(setup.sent(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn installs_the_update_and_waits_until_the_device_runs_it() {
+        let setup = Setup::new().await;
+        setup.sim.inject(Injection::update("285.08.51", 2, 2));
+        let output = setup.update("5s").await;
+        let report: serde_json::Value = serde_json::from_str(&success(&output)).unwrap();
+        assert_eq!(report["outcome"], "updated", "{report}");
+        assert_eq!(report["installed_before"], "285.08.25", "{report}");
+        assert_eq!(report["installed"], "285.08.51", "{report}");
+        assert_eq!(report["uptime"], 0, "{report}");
+        let progress = stderr(&output);
+        for state in ["accepted: ", "installing: ", "restarting: ", "updated: "] {
+            assert!(progress.contains(state), "{progress}");
+        }
+        assert!(progress.contains("00:0"), "{progress}");
+        assert_eq!(setup.sent(), 1);
+        let events = setup.events();
+        assert_eq!(events.first().unwrap(), "planned", "{events:?}");
+        assert_eq!(events.last().unwrap(), "update_finished", "{events:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sends_without_waiting() {
+        let setup = Setup::new().await;
+        setup.sim.inject(Injection::update("285.08.51", 2, 2));
+        let token = setup.plan().await;
+        let args = [
+            "--output",
+            "text",
+            "--token",
+            &token,
+            "--expect",
+            "8.51",
+            "--no-wait",
+        ];
+        let text = success(&setup.run(&args, "1").await);
+        assert!(text.contains("accepted: "), "{text}");
+        assert_eq!(setup.sent(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fails_when_the_device_comes_back_with_the_old_version() {
+        let setup = Setup::new().await;
+        setup.sim.inject(Injection::Update {
+            installed: None,
+            installing: 1,
+            down: 1,
+            error: false,
+            serial: None,
+        });
+        let output = setup.update("5s").await;
+        failure(&output);
+        let report: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        assert_eq!(report["outcome"], "not_updated", "{report}");
+        assert_eq!(setup.sent(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fails_when_the_device_is_not_back_in_time() {
+        let setup = Setup::new().await;
+        setup
+            .sim
+            .inject(Injection::update("285.08.51", 0, u32::MAX));
+        let output = setup.update("100ms").await;
+        failure(&output);
+        let report: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        assert_eq!(report["outcome"], "timeout", "{report}");
+        assert_eq!(setup.sent(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fails_when_it_is_unknown_whether_the_update_arrived() {
+        let setup = Setup::new().await;
+        setup
+            .sim
+            .inject(Injection::disconnect("UserInterface1", ACTION));
+        // It waits, since the device may update anyway; this one does not.
+        let output = setup.update("100ms").await;
+        failure(&output);
+        let report: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        assert_eq!(report["outcome"], "timeout", "{report}");
+        assert_eq!(report["phases"][0]["state"], "unknown", "{report}");
+        assert!(
+            report["error"].as_str().unwrap().contains("HTTP"),
+            "{report}"
+        );
+        let progress = stderr(&output);
+        assert!(progress.contains("unknown: "), "{progress}");
+        assert_eq!(setup.sent(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refuses_another_version() {
+        let setup = Setup::new().await;
+        let token = setup.plan().await;
+        let error = failure(
+            &setup
+                .run(&["--token", &token, "--expect", "8.50"], "1")
+                .await,
+        );
+        assert!(error.contains("8.50"), "{error}");
+        assert_eq!(setup.sent(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn needs_the_permit_the_token_and_the_version() {
+        let setup = Setup::new().await;
+        let error = failure(&setup.run(&[], "0").await);
+        assert!(error.contains("FRITZ_ALLOW_CRITICAL=1"), "{error}");
+        let error = failure(&setup.run(&["--token", "t"], "1").await);
+        assert!(error.contains("--expect"), "{error}");
+        let error = failure(&setup.run(&["--expect", "8.51"], "1").await);
+        assert!(error.contains("--token"), "{error}");
+        let error = failure(&setup.run(&["--no-wait"], "1").await);
+        assert!(error.contains("--token"), "{error}");
+        assert_eq!(setup.sent(), 0);
+    }
+}

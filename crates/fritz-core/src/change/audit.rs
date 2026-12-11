@@ -1,6 +1,7 @@
 //! The audit log: a JSON line for every planned, applied and refused change,
 //! with the values of secrets hidden.
 
+use std::collections::BTreeMap;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -23,6 +24,10 @@ pub(crate) enum Event {
     Refused,
     /// The device did not accept the change, or the connection failed.
     Failed,
+    /// A firmware update moved on, like from installing to restarting.
+    UpdateProgress,
+    /// A firmware update ended, with its outcome.
+    UpdateFinished,
 }
 
 /// A line of the log.
@@ -43,6 +48,9 @@ pub(crate) struct Entry<'a> {
     pub(crate) error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) verified: Option<bool>,
+    /// More about the event, like the versions of a firmware update.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) details: Option<&'a BTreeMap<String, String>>,
 }
 
 /// The audit log in a file.
@@ -96,6 +104,7 @@ mod tests {
             arguments: &arguments,
             error: None,
             verified: None,
+            details: None,
         };
         audit.append(&entry).unwrap();
         entry.event = Event::Refused;
@@ -129,6 +138,7 @@ mod tests {
                 arguments: &[],
                 error: None,
                 verified: None,
+                details: None,
             })
             .unwrap_err();
         assert!(matches!(error, Error::State { .. }), "{error:?}");

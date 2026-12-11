@@ -36,7 +36,7 @@ pub(crate) struct RebootArgs {
 }
 
 /// Parses a duration like `500ms`, `5s` or `2m`; a bare number is seconds.
-fn parse_duration(value: &str) -> Result<Duration, String> {
+pub(crate) fn parse_duration(value: &str) -> Result<Duration, String> {
     let (number, unit) = value
         .find(|c: char| !c.is_ascii_digit())
         .map_or((value, "s"), |i| value.split_at(i));

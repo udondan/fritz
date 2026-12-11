@@ -1,0 +1,687 @@
+//! Installing a firmware update against the simulator.
+
+#![cfg(feature = "write")]
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use fritz_core::change::reboot::Wait;
+use fritz_core::change::update::{State, WARNING};
+use fritz_core::change::{Changer, Error, Permit, Settings};
+use fritz_core::identity::{Identity, Targets};
+use fritz_sim::{Answer, Fixture, Injection, Sim};
+
+const ROUTER: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../fritz-sim/fixtures/fritzbox-7690/8.25"
+);
+
+const UDN: &str = "uuid:00000000-0000-4000-8000-000000000001";
+const SERIAL: &str = "AABBCC000001";
+const ACTION: &str = "X_AVM-DE_DoUpdate";
+
+const CRITICAL: Permit = Permit {
+    write: true,
+    critical: true,
+};
+
+/// Reads every 10 ms, for at most 5 seconds.
+const FAST: Wait = Wait {
+    interval: Duration::from_millis(10),
+    budget: Duration::from_secs(5),
+};
+
+struct Setup {
+    sim: Sim,
+    dir: tempfile::TempDir,
+    identity: Identity,
+}
+
+/// The answer of `UserInterface:GetInfo` of a device that offers 8.51, as
+/// a FRITZ!Box 7690 with 8.25 answers it.
+fn offering(version: &str, state: &str) -> Answer {
+    let out = [
+        ("NewPasswordRequired", "0"),
+        ("NewPasswordUserSelectable", "1"),
+        ("NewUpgradeAvailable", "1"),
+        ("NewWarrantyDate", "0001-01-01T00:00:00"),
+        ("NewX_AVM-DE_BuildType", "Release"),
+        (
+            "NewX_AVM-DE_DownloadURL",
+            "http://download.avm.de/fritzbox/fritzbox-7690/deutschland/fritz.os/FRITZ.Box_7690-08.51.image",
+        ),
+        (
+            "NewX_AVM-DE_InfoURL",
+            "http://download.avm.de/fritzbox/fritzbox-7690/deutschland/fritz.os/info_de.txt",
+        ),
+        ("NewX_AVM-DE_SetupAssistantStatus", "1"),
+        ("NewX_AVM-DE_UpdateState", state),
+        ("NewX_AVM-DE_Version", version),
+    ];
+    Answer::Ok(
+        out.into_iter()
+            .map(|(n, v)| (n.to_owned(), v.to_owned()))
+            .collect::<BTreeMap<_, _>>(),
+    )
+}
+
+impl Setup {
+    async fn with(fixture: Fixture) -> Self {
+        // Every log line is built, so that its fields are checked too.
+        let _ = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_test_writer()
+            .try_init();
+        Self {
+            sim: Sim::start(fixture).await.unwrap(),
+            dir: tempfile::tempdir().unwrap(),
+            identity: Identity::of(UDN, SERIAL),
+        }
+    }
+
+    /// A router that offers 8.51.
+    async fn offered() -> Self {
+        Self::offering("8.51", "Stopped").await
+    }
+
+    async fn offering(version: &str, state: &str) -> Self {
+        let fixture = Fixture::load(ROUTER).unwrap().with_answer(
+            "UserInterface1",
+            "GetInfo",
+            None,
+            offering(version, state),
+        );
+        Self::with(fixture).await
+    }
+
+    /// A router that offers no update, as recorded.
+    async fn current() -> Self {
+        Self::with(Fixture::load(ROUTER).unwrap()).await
+    }
+
+    fn changer(&self, permit: Permit) -> Changer {
+        Changer::new(
+            self.sim.client().build().unwrap(),
+            Settings {
+                permit,
+                targets: Targets {
+                    allow: vec![self.identity.clone()],
+                    deny: Vec::new(),
+                },
+                dir: self.dir.path().to_owned(),
+                source: "test",
+            },
+        )
+    }
+
+    /// The actions the simulator was asked to call.
+    fn calls(&self) -> Vec<String> {
+        self.sim
+            .requests()
+            .into_iter()
+            .filter_map(|r| r.action)
+            .collect()
+    }
+
+    /// How often the update was sent.
+    fn sent(&self) -> usize {
+        self.calls().iter().filter(|c| *c == ACTION).count()
+    }
+
+    /// The lines of the audit log.
+    fn audit(&self) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.dir.path().join("audit.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    /// The events in the audit log.
+    fn events(&self) -> Vec<String> {
+        self.audit()
+            .iter()
+            .map(|e| e["event"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn installs_the_offered_update_and_waits_until_the_device_runs_it() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::update("285.08.51", 4, 4));
+    let mut changer = setup.changer(CRITICAL);
+
+    let plan = changer.plan_update().await.unwrap();
+    assert_eq!(plan.device, setup.identity);
+    assert_eq!(plan.model.as_deref(), Some("FRITZ!Box 7690"));
+    assert_eq!(plan.installed.as_deref(), Some("285.08.25"));
+    assert_eq!(plan.offered, "8.51");
+    assert_eq!(plan.build_type.as_deref(), Some("Release"));
+    assert_eq!(plan.update_state.as_deref(), Some("Stopped"));
+    assert_eq!(plan.uptime, Some(760_415));
+    assert_eq!(plan.class, "critical: changes UserInterface");
+    assert_eq!(plan.warning, WARNING);
+    assert_eq!(plan.expires_in, 300);
+    assert_eq!(setup.sent(), 0);
+
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let report = update.report();
+    assert_eq!(report.outcome, State::Accepted);
+    assert_eq!(report.installed_before.as_deref(), Some("285.08.25"));
+    assert_eq!(report.update_state.as_deref(), Some("Started"));
+    assert_eq!(report.uptime_before, Some(760_415));
+    assert_eq!(setup.sent(), 1);
+    assert_eq!(
+        setup.events(),
+        ["planned", "update_progress", "sending", "applied"]
+    );
+
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, FAST, |state| seen.push(state))
+        .await
+        .unwrap();
+    assert_eq!(
+        seen,
+        [State::Installing, State::Restarting, State::Updated],
+        "{report:?}"
+    );
+    assert_eq!(report.outcome, State::Updated);
+    assert!(report.outcome.is_success());
+    assert_eq!(report.device, setup.identity);
+    assert_eq!(report.installed.as_deref(), Some("285.08.51"));
+    assert_eq!(report.uptime, Some(0));
+    assert_eq!(report.last_update_result.as_deref(), Some("succeeded"));
+    assert_eq!(report.error, None);
+    assert!(report.waited.is_some());
+    let phases: Vec<State> = report.phases.iter().map(|p| p.state).collect();
+    assert_eq!(
+        phases,
+        [
+            State::Accepted,
+            State::Installing,
+            State::Restarting,
+            State::Updated
+        ]
+    );
+
+    // Sent once, then only read.
+    assert_eq!(setup.sent(), 1);
+    let calls = setup.calls();
+    let sent = calls.iter().position(|c| c == ACTION).unwrap();
+    assert!(
+        calls[sent + 1..].iter().all(|c| c.contains("Get")),
+        "{calls:?}"
+    );
+    assert_eq!(
+        setup.events(),
+        [
+            "planned",
+            "update_progress",
+            "sending",
+            "applied",
+            "update_progress",
+            "update_progress",
+            "update_progress",
+            "update_finished"
+        ]
+    );
+    let audit = setup.audit();
+    let last = audit.last().unwrap();
+    assert_eq!(last["verified"], true, "{last}");
+    assert_eq!(last["details"]["outcome"], "updated", "{last}");
+    assert_eq!(last["details"]["installed"], "285.08.51", "{last}");
+    assert_eq!(audit[1]["details"]["auto_update"], "all", "{}", audit[1]);
+}
+
+#[tokio::test]
+async fn sees_the_update_when_the_device_restarts_too_fast_to_miss_an_answer() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::update("285.08.51", 2, 0));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, FAST, |state| seen.push(state))
+        .await
+        .unwrap();
+    assert_eq!(seen, [State::Installing, State::Updated]);
+    assert_eq!(report.outcome, State::Updated);
+    assert_eq!(setup.sent(), 1);
+}
+
+#[tokio::test]
+async fn tells_when_the_device_comes_back_with_the_old_version() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::Update {
+        installed: None,
+        installing: 2,
+        down: 2,
+        error: false,
+        serial: None,
+    });
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let report = changer.wait_update(&update, FAST, |_| {}).await.unwrap();
+    assert_eq!(report.outcome, State::NotUpdated);
+    assert!(!report.outcome.is_success());
+    assert_eq!(report.installed.as_deref(), Some("285.08.25"));
+    assert_eq!(report.last_update_result.as_deref(), Some("failed"));
+    assert_eq!(setup.sent(), 1);
+    let audit = setup.audit();
+    assert_eq!(audit.last().unwrap()["verified"], false);
+}
+
+#[tokio::test]
+async fn tells_when_the_update_fails_before_the_restart() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::Update {
+        installed: Some("285.08.51".to_owned()),
+        installing: 2,
+        down: 0,
+        error: true,
+        serial: None,
+    });
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, FAST, |state| seen.push(state))
+        .await
+        .unwrap();
+    assert_eq!(seen, [State::Installing, State::Failed]);
+    assert_eq!(report.outcome, State::Failed);
+    assert_eq!(report.update_state.as_deref(), Some("Error"));
+    assert_eq!(setup.sent(), 1);
+    assert_eq!(setup.events().last().unwrap(), "update_finished");
+}
+
+#[tokio::test]
+async fn times_out_when_the_device_does_not_come_back() {
+    let setup = Setup::offered().await;
+    setup
+        .sim
+        .inject(Injection::update("285.08.51", 0, u32::MAX));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let wait = Wait {
+        interval: Duration::from_millis(10),
+        budget: Duration::from_millis(100),
+    };
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, wait, |state| seen.push(state))
+        .await
+        .unwrap();
+    assert_eq!(seen, [State::Installing, State::Restarting, State::Timeout]);
+    assert_eq!(report.outcome, State::Timeout);
+    assert!(report.error.is_some(), "{report:?}");
+    assert_eq!(setup.sent(), 1);
+    assert_eq!(setup.events().last().unwrap(), "update_finished");
+}
+
+#[tokio::test]
+async fn times_out_when_the_device_keeps_installing() {
+    let setup = Setup::offered().await;
+    setup
+        .sim
+        .inject(Injection::update("285.08.51", u32::MAX, 0));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let wait = Wait {
+        interval: Duration::from_millis(10),
+        budget: Duration::from_millis(60),
+    };
+    let report = changer.wait_update(&update, wait, |_| {}).await.unwrap();
+    assert_eq!(report.outcome, State::Timeout);
+    assert_eq!(report.update_state.as_deref(), Some("Started"));
+}
+
+#[tokio::test]
+async fn refuses_when_the_device_offers_no_update() {
+    let setup = Setup::current().await;
+    let mut changer = setup.changer(CRITICAL);
+    let error = changer.plan_update().await.unwrap_err();
+    assert!(matches!(error, Error::NoUpdate(_)), "{error:?}");
+    assert_eq!(setup.events(), ["refused"]);
+    let error = changer.update("token", "8.51").await.unwrap_err();
+    assert!(matches!(error, Error::NoUpdate(_)), "{error:?}");
+    assert_eq!(setup.sent(), 0);
+}
+
+#[tokio::test]
+async fn refuses_while_the_device_installs_an_update() {
+    let setup = Setup::offering("8.51", "Started").await;
+    let mut changer = setup.changer(CRITICAL);
+    let error = changer.plan_update().await.unwrap_err();
+    assert!(matches!(error, Error::NoUpdate(_)), "{error:?}");
+    assert_eq!(setup.sent(), 0);
+}
+
+#[tokio::test]
+async fn refuses_another_version_than_the_plan_showed() {
+    let setup = Setup::offered().await;
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let error = changer.update(&plan.token, "8.50").await.unwrap_err();
+    assert!(
+        matches!(&error, Error::OtherVersion { expected, offered } if expected == "8.50" && offered == "8.51"),
+        "{error:?}"
+    );
+    assert_eq!(setup.sent(), 0);
+    assert_eq!(setup.events(), ["planned", "refused"]);
+    // The token still works with the version of the plan.
+    let update = changer.update(&plan.token, "285.08.51").await.unwrap();
+    assert_eq!(update.report().outcome, State::Accepted);
+    assert_eq!(setup.sent(), 1);
+}
+
+#[tokio::test]
+async fn needs_the_permit_for_critical_changes() {
+    let setup = Setup::offered().await;
+    for permit in [
+        Permit {
+            write: true,
+            critical: false,
+        },
+        Permit {
+            write: false,
+            critical: true,
+        },
+    ] {
+        let mut changer = setup.changer(permit);
+        let error = changer.plan_update().await.unwrap_err();
+        assert!(matches!(error, Error::NotPermitted { .. }), "{error:?}");
+        let error = changer.update("token", "8.51").await.unwrap_err();
+        assert!(matches!(error, Error::NotPermitted { .. }), "{error:?}");
+    }
+    assert_eq!(setup.sent(), 0);
+}
+
+#[tokio::test]
+async fn needs_a_device_on_the_allow_list() {
+    let setup = Setup::offered().await;
+    let mut changer = Changer::new(
+        setup.sim.client().build().unwrap(),
+        Settings {
+            permit: CRITICAL,
+            targets: Targets {
+                allow: vec![Identity::of(UDN, "AABBCC0000FF")],
+                deny: Vec::new(),
+            },
+            dir: setup.dir.path().to_owned(),
+            source: "test",
+        },
+    );
+    assert!(changer.plan_update().await.is_err());
+    assert!(changer.update("token", "8.51").await.is_err());
+    assert_eq!(setup.sent(), 0);
+}
+
+#[tokio::test]
+async fn needs_the_token_of_the_plan_and_uses_it_once() {
+    let setup = Setup::offered().await;
+    let mut changer = setup.changer(CRITICAL);
+    let error = changer.update("wrong", "8.51").await.unwrap_err();
+    assert!(matches!(error, Error::InvalidToken), "{error:?}");
+    assert_eq!(setup.sent(), 0);
+
+    // The token of a restart does not start an update.
+    let reboot = changer.plan_reboot().await.unwrap();
+    let error = changer.update(&reboot.token, "8.51").await.unwrap_err();
+    assert!(matches!(error, Error::InvalidToken), "{error:?}");
+    assert_eq!(setup.sent(), 0);
+
+    let plan = changer.plan_update().await.unwrap();
+    changer.update(&plan.token, "8.51").await.unwrap();
+    let error = changer.update(&plan.token, "8.51").await.unwrap_err();
+    assert!(
+        matches!(error, Error::InvalidToken | Error::NoUpdate(_)),
+        "{error:?}"
+    );
+    assert_eq!(setup.sent(), 1);
+}
+
+#[tokio::test]
+async fn tells_when_it_is_unknown_whether_the_device_got_the_update() {
+    let broken = [
+        (Injection::disconnect("UserInterface1", ACTION), "HTTP"),
+        (Injection::truncate("UserInterface1", ACTION), "XML"),
+    ];
+    for (injection, error) in broken {
+        let setup = Setup::offered().await;
+        setup.sim.inject(injection);
+        let mut changer = setup.changer(CRITICAL);
+        let plan = changer.plan_update().await.unwrap();
+        let update = changer.update(&plan.token, "8.51").await.unwrap();
+        let report = update.report();
+        assert_eq!(report.outcome, State::Unknown);
+        assert!(
+            report.error.as_deref().unwrap().contains(error),
+            "{report:?}"
+        );
+        assert_eq!(
+            setup.events(),
+            ["planned", "update_progress", "sending", "failed"]
+        );
+        // Waiting only reads: the device did not get the update, so it
+        // does not restart.
+        let wait = Wait {
+            interval: Duration::from_millis(10),
+            budget: Duration::from_millis(60),
+        };
+        let waited = changer.wait_update(&update, wait, |_| {}).await.unwrap();
+        assert_eq!(waited.outcome, State::Timeout);
+        assert!(
+            waited.error.as_deref().unwrap().contains(error),
+            "{waited:?}"
+        );
+        assert_eq!(setup.sent(), 1);
+        assert_eq!(setup.events().last().unwrap(), "update_finished");
+    }
+}
+
+#[tokio::test]
+async fn tells_when_the_device_refuses_the_update() {
+    let setup = Setup::offered().await;
+    let mut out = BTreeMap::new();
+    out.insert("NewUpgradeAvailable".to_owned(), "1".to_owned());
+    out.insert("NewX_AVM-DE_UpdateState".to_owned(), "Error".to_owned());
+    let fixture = Fixture::load(ROUTER)
+        .unwrap()
+        .with_answer(
+            "UserInterface1",
+            "GetInfo",
+            None,
+            offering("8.51", "Stopped"),
+        )
+        .with_answer("UserInterface1", ACTION, None, Answer::Ok(out));
+    let setup = Setup {
+        sim: Sim::start(fixture).await.unwrap(),
+        ..setup
+    };
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    assert_eq!(update.report().outcome, State::Rejected);
+    assert_eq!(update.report().update_state.as_deref(), Some("Error"));
+    let report = changer.wait_update(&update, FAST, |_| {}).await.unwrap();
+    assert_eq!(report.outcome, State::Rejected);
+    assert_eq!(setup.sent(), 1);
+    assert_eq!(setup.events().last().unwrap(), "update_finished");
+}
+
+#[tokio::test]
+async fn passes_on_errors_of_the_device() {
+    for code in [501, 866] {
+        let setup = Setup::offered().await;
+        setup
+            .sim
+            .inject(Injection::fault("UserInterface1", ACTION, code));
+        let mut changer = setup.changer(CRITICAL);
+        let plan = changer.plan_update().await.unwrap();
+        let error = changer.update(&plan.token, "8.51").await.unwrap_err();
+        assert!(matches!(error, Error::Call(_)), "{error:?}");
+        assert_eq!(setup.sent(), 1);
+        assert_eq!(
+            setup.events(),
+            ["planned", "update_progress", "sending", "failed"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn refuses_when_the_firmware_cannot_be_read_before_the_update() {
+    let setup = Setup::offered().await;
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    setup
+        .sim
+        .inject(Injection::fault("DeviceInfo1", "GetInfo", 501));
+    let error = changer.update(&plan.token, "8.51").await.unwrap_err();
+    assert!(matches!(error, Error::Call(_)), "{error:?}");
+    assert_eq!(setup.sent(), 0);
+    assert_eq!(setup.events(), ["planned", "refused"]);
+}
+
+#[tokio::test]
+async fn refuses_to_plan_when_the_firmware_cannot_be_read() {
+    let setup = Setup::offered().await;
+    setup
+        .sim
+        .inject(Injection::fault("UserInterface1", "GetInfo", 501));
+    let mut changer = setup.changer(CRITICAL);
+    let error = changer.plan_update().await.unwrap_err();
+    assert!(matches!(error, Error::Call(_)), "{error:?}");
+    assert_eq!(setup.sent(), 0);
+    assert_eq!(setup.events(), ["refused"]);
+}
+
+#[tokio::test]
+async fn refuses_another_device_after_the_restart() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::Update {
+        installed: Some("285.08.51".to_owned()),
+        installing: 1,
+        down: 1,
+        error: false,
+        serial: Some("AABBCC000002".to_owned()),
+    });
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let error = changer
+        .wait_update(&update, FAST, |_| {})
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::OtherDevice(_)), "{error:?}");
+    assert_eq!(setup.sent(), 1);
+    let audit = setup.audit();
+    let last = audit.last().unwrap();
+    assert_eq!(last["event"], "update_finished");
+    assert_eq!(last["details"]["outcome"], "failed", "{last}");
+}
+
+#[tokio::test]
+async fn keeps_reading_until_the_firmware_can_be_read_after_the_restart() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::update("285.08.51", 1, 1));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    setup
+        .sim
+        .inject(Injection::fault("UserInterface1", "X_AVM-DE_GetInfo", 501));
+    let wait = Wait {
+        interval: Duration::from_millis(10),
+        budget: Duration::from_millis(200),
+    };
+    let report = changer.wait_update(&update, wait, |_| {}).await.unwrap();
+    assert_eq!(report.outcome, State::Timeout);
+    assert_eq!(report.uptime, Some(0));
+    assert!(
+        report.error.as_deref().unwrap().contains("501"),
+        "{report:?}"
+    );
+    assert_eq!(setup.sent(), 1);
+}
+
+#[tokio::test]
+async fn goes_on_waiting_when_the_device_answers_again_without_a_restart() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::update("285.08.51", 100, 1));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    // A short hiccup: reads fail for a moment, then answer as before.
+    setup
+        .sim
+        .inject(Injection::fault("DeviceInfo1", "GetInfo", 501));
+    let mut seen = Vec::new();
+    let hiccup = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        setup.sim.clear_injections();
+    };
+    let (report, ()) = tokio::join!(
+        changer.wait_update(&update, FAST, |state| seen.push(state)),
+        hiccup
+    );
+    let report = report.unwrap();
+    assert_eq!(report.outcome, State::Updated);
+    assert_eq!(
+        seen[..3],
+        [State::Installing, State::Restarting, State::Installing],
+        "{seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&State::Updated));
+    assert_eq!(setup.sent(), 1);
+}
+
+/// Copies the directory `from` into `to`, with every file and folder.
+fn copy(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn updates_a_device_without_the_extended_firmware_getter() {
+    // Older firmware has no `X_AVM-DE_GetInfo` in `UserInterface`.
+    let dir = tempfile::tempdir().unwrap();
+    copy(std::path::Path::new(ROUTER), dir.path());
+    let scpd = dir.path().join("scpd/userifSCPD.xml");
+    let xml = std::fs::read_to_string(&scpd).unwrap();
+    let start = xml.find("<action>\n<name>X_AVM-DE_GetInfo</name>").unwrap();
+    let end = start + xml[start..].find("</action>\n").unwrap() + "</action>\n".len();
+    std::fs::write(&scpd, format!("{}{}", &xml[..start], &xml[end..])).unwrap();
+    let fixture = Fixture::load(dir.path()).unwrap().with_answer(
+        "UserInterface1",
+        "GetInfo",
+        None,
+        offering("8.51", "Stopped"),
+    );
+    let setup = Setup::with(fixture).await;
+    setup.sim.inject(Injection::update("285.08.51", 1, 1));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let report = changer.wait_update(&update, FAST, |_| {}).await.unwrap();
+    assert_eq!(report.outcome, State::Updated);
+    assert_eq!(report.installed.as_deref(), Some("285.08.51"));
+    assert_eq!(report.last_update_result, None);
+    assert!(!setup.calls().iter().any(|c| c == "X_AVM-DE_GetInfo"));
+    assert_eq!(setup.sent(), 1);
+}

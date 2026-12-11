@@ -1,0 +1,287 @@
+//! Waiting for an update: reads only, until the device runs the offered
+//! version, reports an error, or the time to wait is over.
+
+use tokio::time::Instant;
+use tr064::Client;
+
+use super::super::reboot::{Info, Wait};
+use super::super::{Changer, Error, Event, subject};
+use super::{
+    ACTION, Phase, SERVICE, Sources, State, UPDATE_STATE, Update, UpdateReport, chain,
+    report_details, same_version,
+};
+use crate::generic;
+use crate::identity::Identity;
+
+/// What one read while waiting returns.
+struct Poll {
+    info: Info,
+    /// The update state, if `UserInterface:GetInfo` answered.
+    update_state: Option<String>,
+}
+
+/// What a read while waiting means.
+enum Next {
+    /// Read again.
+    Wait,
+    /// The device restarted: read its firmware.
+    Back,
+    /// The update failed.
+    Failed,
+}
+
+/// Where a wait stands.
+struct Watch {
+    start: Instant,
+    deadline: Instant,
+    /// Whether the device stopped answering.
+    down: bool,
+    polls: u64,
+}
+
+impl Watch {
+    /// Sleeps one interval; the time left afterwards, or `None` once the
+    /// time to wait is over.
+    async fn sleep(&mut self, interval: std::time::Duration) -> Option<std::time::Duration> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        tokio::time::sleep(interval.min(left)).await;
+        self.polls += 1;
+        Some(self.deadline.saturating_duration_since(Instant::now()))
+    }
+}
+
+impl Sources {
+    /// One read while waiting: `DeviceInfo:GetInfo`, and the update state
+    /// if `UserInterface:GetInfo` answers.
+    async fn poll(&self, client: &Client) -> Result<Poll, Error> {
+        let info = self.probe.read(client).await?;
+        let (service, action) = &self.interface;
+        let update_state = match generic::call(client, service, action, &[]).await {
+            Ok(out) => out
+                .into_iter()
+                .find(|(name, _)| name == UPDATE_STATE)
+                .map(|(_, value)| value),
+            Err(error) => {
+                tracing::debug!(error = %chain(&error), "cannot read the update state");
+                None
+            }
+        };
+        Ok(Poll { info, update_state })
+    }
+}
+
+impl Changer {
+    /// Waits until an [accepted](State::Accepted) update is done: reads
+    /// `DeviceInfo:GetInfo` and the update state every interval until the
+    /// device answers with a lower uptime than before, or, if it reports
+    /// none, answers again after it stopped, and then reads which version
+    /// it runs. Calls `progress` with every new state. Never sends the
+    /// update again. Also waits after an [unknown](State::Unknown) answer,
+    /// since the device may update anyway; a device that does not restart
+    /// within the budget ends in [`State::Timeout`] then.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OtherDevice`] if a device with another serial number comes
+    /// back.
+    pub async fn wait_update(
+        &self,
+        update: &Update,
+        wait: Wait,
+        mut progress: impl FnMut(State),
+    ) -> Result<UpdateReport, Error> {
+        let mut report = update.report.clone();
+        if !matches!(report.outcome, State::Accepted | State::Unknown) {
+            return Ok(report);
+        }
+        let start = Instant::now();
+        let mut watch = Watch {
+            start,
+            deadline: start + wait.budget,
+            down: false,
+            polls: 0,
+        };
+        let mut back = false;
+        self.step(update, &mut report, State::Installing, &mut progress);
+        while let Some(left) = watch.sleep(wait.interval).await {
+            if !back {
+                let answer = tokio::time::timeout(left, update.sources.poll(&self.client)).await;
+                let poll = poll_answer(watch.polls, answer, &mut report);
+                match self.observe(update, &mut report, &mut watch, poll, &mut progress)? {
+                    Next::Wait => continue,
+                    Next::Failed => return Ok(self.finish_wait(report, &watch)),
+                    Next::Back => back = true,
+                }
+            }
+            // Back: read which version it runs, until that works.
+            if self.check_back(update, &mut report).await? {
+                let outcome = report.outcome;
+                self.step(update, &mut report, outcome, &mut progress);
+                return Ok(self.finish_wait(report, &watch));
+            }
+        }
+        report.outcome = State::Timeout;
+        self.step(update, &mut report, State::Timeout, &mut progress);
+        Ok(self.finish_wait(report, &watch))
+    }
+
+    /// What one read while waiting means: no answer, a device that still
+    /// installs or failed, or one that restarted.
+    fn observe(
+        &self,
+        update: &Update,
+        report: &mut UpdateReport,
+        watch: &mut Watch,
+        poll: Option<Poll>,
+        progress: &mut impl FnMut(State),
+    ) -> Result<Next, Error> {
+        let Some(poll) = poll else {
+            if !watch.down {
+                watch.down = true;
+                self.step(update, report, State::Restarting, progress);
+            }
+            return Ok(Next::Wait);
+        };
+        if poll.update_state.is_some() {
+            report.update_state.clone_from(&poll.update_state);
+        }
+        let restarted = poll
+            .info
+            .uptime
+            .zip(report.uptime_before)
+            .map_or(watch.down, |(now, before)| now < before);
+        if restarted {
+            self.same_device(update, report, poll.info.serial.as_deref())?;
+            report.uptime = poll.info.uptime;
+            report.error = None;
+            return Ok(Next::Back);
+        }
+        if watch.down {
+            // Answers again without a restart, like after a short hiccup.
+            watch.down = false;
+            self.step(update, report, State::Installing, progress);
+        }
+        if poll.update_state.as_deref() != Some("Error") {
+            return Ok(Next::Wait);
+        }
+        report.outcome = State::Failed;
+        report.error = Some("the update state is Error".to_owned());
+        self.step(update, report, State::Failed, progress);
+        Ok(Next::Failed)
+    }
+
+    /// Records a new state of an update: in the report, the trace, the
+    /// audit log, and with `progress`.
+    fn step(
+        &self,
+        update: &Update,
+        report: &mut UpdateReport,
+        state: State,
+        progress: &mut impl FnMut(State),
+    ) {
+        report.phases.push(Phase {
+            state,
+            after: update.sent.elapsed().as_secs(),
+        });
+        tracing::info!(%state, after = ?update.sent.elapsed(), "{}", state.meaning());
+        let mut details = report_details(report);
+        details.insert("state".to_owned(), state.to_string());
+        // Progress only; the outcome is logged at the end.
+        let _ = self.log_details(
+            Event::UpdateProgress,
+            subject(SERVICE, ACTION, &[]),
+            None,
+            None,
+            Some(&details),
+        );
+        progress(state);
+    }
+
+    /// Checks that the device that answers after the restart is the one
+    /// the update was sent to.
+    fn same_device(
+        &self,
+        update: &Update,
+        report: &mut UpdateReport,
+        serial: Option<&str>,
+    ) -> Result<(), Error> {
+        let identity = Identity::of(&update.udn, serial.unwrap_or_default());
+        if identity == report.device {
+            return Ok(());
+        }
+        tracing::warn!(%identity, "another device answers after the restart");
+        report.outcome = State::Failed;
+        report.error = Some(format!("another device answers: {identity}"));
+        self.finish(report);
+        Err(Error::OtherDevice(identity))
+    }
+
+    /// Reads the firmware once the device is back, and sets the outcome.
+    /// `false` if it cannot be read yet.
+    async fn check_back(&self, update: &Update, report: &mut UpdateReport) -> Result<bool, Error> {
+        let (info, firmware) = match update.sources.firmware(&self.client).await {
+            Ok(read) => read,
+            Err(error) => {
+                tracing::debug!(error = %chain(&error), "back, but cannot read the firmware yet");
+                report.error = Some(chain(&error));
+                return Ok(false);
+            }
+        };
+        report.uptime = info.uptime.or(report.uptime);
+        report.installed.clone_from(&firmware.installed);
+        report.update_state.clone_from(&firmware.update_state);
+        report
+            .last_update_result
+            .clone_from(&firmware.last_update_result);
+        report.error = None;
+        let updated = firmware
+            .installed
+            .as_deref()
+            .is_some_and(|installed| same_version(installed, &report.offered));
+        report.outcome = if updated {
+            State::Updated
+        } else {
+            State::NotUpdated
+        };
+        let details = report_details(report);
+        tracing::info!(?details, "{}", report.outcome.meaning());
+        Ok(true)
+    }
+
+    /// Ends the wait: sets the time waited and logs the outcome.
+    fn finish_wait(&self, mut report: UpdateReport, watch: &Watch) -> UpdateReport {
+        report.waited = Some(watch.start.elapsed().as_secs());
+        tracing::info!(polls = watch.polls, "stopped waiting");
+        self.finish(&report);
+        report
+    }
+}
+
+/// The answer of one poll, or `None` with the cause logged if the device
+/// does not answer.
+fn poll_answer(
+    polls: u64,
+    answer: Result<Result<Poll, Error>, tokio::time::error::Elapsed>,
+    report: &mut UpdateReport,
+) -> Option<Poll> {
+    match answer {
+        Ok(Ok(poll)) => {
+            let (uptime, version) = (poll.info.uptime, &poll.info.version);
+            let state = &poll.update_state;
+            tracing::debug!(polls, ?uptime, ?version, ?state, "the device answers");
+            Some(poll)
+        }
+        Ok(Err(error)) => {
+            tracing::debug!(polls, error = %chain(&error), "no answer");
+            report.error = Some(chain(&error));
+            None
+        }
+        Err(_) => {
+            tracing::debug!(polls, "no answer in time");
+            None
+        }
+    }
+}

@@ -27,11 +27,14 @@
 //! if that fails, it is not sent.
 //!
 //! [`Changer::plan_reboot`] and [`Changer::reboot`] restart the device the
-//! same way, see [`reboot`].
+//! same way, see [`reboot`], and [`Changer::plan_update`] and
+//! [`Changer::update`] install the firmware update the device offers, see
+//! [`update`].
 
 mod audit;
 pub mod reboot;
 mod tokens;
+pub mod update;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
@@ -91,6 +94,12 @@ pub enum Error {
     /// Another device answers after a restart.
     #[error("another device answers after the restart: {0}")]
     OtherDevice(Identity),
+    /// The device offers no firmware update to install.
+    #[error("no update to install: {0}")]
+    NoUpdate(String),
+    /// The device offers another version than the one expected.
+    #[error("the device offers version {offered}, not {expected}")]
+    OtherVersion { expected: String, offered: String },
     /// The tokens or the audit log cannot be read or written.
     #[error("cannot use {}", path.display())]
     State { path: PathBuf, source: io::Error },
@@ -399,7 +408,7 @@ impl Changer {
             Ok(snapshots) => snapshots,
             Err(error) => return Err(self.refuse(refused, error)),
         };
-        let service = self.send(&checked, refused, token).await?;
+        let (service, _) = self.send(&checked, refused, token).await?;
         let sent = subject(&service, name, arguments);
         let after = self.read_back(&checked, arguments).await?;
         let checks: Vec<Check> = checked
@@ -444,13 +453,14 @@ impl Changer {
     }
 
     /// Redeems the token of a checked change, logs the change and sends
-    /// it. Returns the short ID of the service, like `DeviceConfig1`.
+    /// it. Returns the short ID of the service, like `DeviceConfig1`, and
+    /// the output arguments as the device answered them.
     async fn send(
         &mut self,
         checked: &Checked,
         change: Subject<'_>,
         token: &str,
-    ) -> Result<String, Error> {
+    ) -> Result<(String, Vec<(String, String)>), Error> {
         let arguments = change.arguments;
         if let Err(error) = self
             .tokens
@@ -465,17 +475,19 @@ impl Changer {
             .iter()
             .map(|(n, v)| (n.as_str(), v.as_str()))
             .collect();
-        if let Err(error) = self
+        match self
             .client
             .call(&checked.service, &checked.action.name, &inputs)
             .await
         {
-            let error = Error::from(error);
-            // Logged as sending already, so a failed log loses nothing.
-            let _ = self.log(Event::Failed, sent, Some(&error), None);
-            return Err(error);
+            Ok(out) => Ok((service, out.into_iter().collect())),
+            Err(error) => {
+                let error = Error::from(error);
+                // Logged as sending already, so a failed log loses nothing.
+                let _ = self.log(Event::Failed, sent, Some(&error), None);
+                Err(error)
+            }
         }
-        Ok(service)
     }
 
     /// Checks a change: the class of the action, the arguments and the
@@ -649,6 +661,24 @@ impl Changer {
         error: Option<&Error>,
         verified: Option<bool>,
     ) -> Result<(), Error> {
+        self.log_details(
+            event,
+            subject,
+            error.map(ToString::to_string),
+            verified,
+            None,
+        )
+    }
+
+    /// Logs an event with details, like the versions of an update.
+    fn log_details(
+        &self,
+        event: Event,
+        subject: Subject<'_>,
+        error: Option<String>,
+        verified: Option<bool>,
+        details: Option<&BTreeMap<String, String>>,
+    ) -> Result<(), Error> {
         let arguments: Vec<(String, String)> = subject
             .arguments
             .iter()
@@ -662,8 +692,9 @@ impl Changer {
             service: subject.service,
             action: subject.action,
             arguments: &arguments,
-            error: error.map(ToString::to_string),
+            error,
             verified,
+            details,
         })
     }
 }

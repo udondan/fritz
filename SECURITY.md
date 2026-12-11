@@ -123,6 +123,17 @@ sent. While it waits for the device to come back, it only reads
 `DeviceInfo:GetInfo`, for at most an hour, and fails if a device with
 another serial number answers.
 
+`fritz firmware update` (and `fritz_apply_firmware_update` over MCP)
+installs the offered firmware as the critical change
+`UserInterface:X_AVM-DE_DoUpdate`, with the same checks, a token and the
+audit log. There is no plan without an offered update, and the update also
+needs the offered version of the plan: it is only sent while the device
+offers exactly that version, so a token never installs a version nobody
+saw. It is sent once and never again on its own, whatever the outcome.
+While it waits, it only reads `DeviceInfo:GetInfo` and the getters of
+`UserInterface`, for at most an hour, and fails if a device with another
+serial number answers.
+
 A plan shows only the inputs of the action. A device may change other
 settings along with them, like the options of a feature it turns off, and
 the service descriptions don't say which. So a change reads every getter of

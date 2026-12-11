@@ -104,6 +104,13 @@ with `--no-cache`, or run `fritz cache clear`.
   without `--token` first, show the plan and its warning, and pass the
   token with `--wait` only after the user confirms. Never repeat it after
   `timeout` or `unknown`; tell the user instead.
+- A firmware update is a change too. Builds with the feature `write` have
+  `fritz firmware update`, which takes the device down for several minutes.
+  Run it only when the user asks to install the update: run it without
+  `--token` first, show the plan, and pass `--token` with `--expect <offered
+  version>` only after the user confirms. Never repeat it, whatever the
+  outcome; after `timeout` or `unknown`, only read `fritz firmware` and tell
+  the user.
 - Error 866 means the device wants a second factor; `fritz` never gives one.
   867 (blocked, up to an hour) and 868 (busy, up to two minutes) are
   temporary: wait instead of retrying in a loop. 606 means the user lacks
