@@ -353,7 +353,8 @@ async fn stops_when_the_device_comes_back_with_another_certificate() {
     assert_ne!(found, pinned);
     let error = report.error.unwrap();
     assert!(error.contains(&found.to_string()), "{error}");
-    assert!(report.waited.unwrap() < FAST.budget.as_secs());
+    // Polls come every 10 ms: the wait ends well before its 5 seconds.
+    assert_eq!(report.waited, Some(0));
     assert_eq!(setup.sent(), 1);
     assert_eq!(setup.events().last().unwrap(), "update_finished");
 }

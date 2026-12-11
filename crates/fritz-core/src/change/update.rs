@@ -17,8 +17,11 @@
 //! [restarts](State::Restarting) and is back once it answers with a lower
 //! uptime than before and the same serial number; then the update is
 //! [done](State::Updated) if it runs the offered version, and
-//! [not done](State::NotUpdated) if not. Every step is logged: as tracing
-//! events of this module, and in the audit log.
+//! [not done](State::NotUpdated) if not. A device that presents another
+//! certificate than the pinned one ends the wait at once with
+//! [`State::CertificateChanged`]: its version is not read until the new
+//! certificate is trusted. Every step is logged: as tracing events of this
+//! module, and in the audit log.
 
 use std::collections::BTreeMap;
 use std::fmt;

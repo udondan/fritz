@@ -93,7 +93,9 @@ impl Changer {
     /// `DeviceInfo:GetInfo` and the update state every interval until the
     /// device answers with a lower uptime than before, or, if it reports
     /// none, answers again after it stopped, and then reads which version
-    /// it runs. Calls `progress` with every new state. Never sends the
+    /// it runs. A device that presents another certificate than the pinned
+    /// one ends the wait at once in [`State::CertificateChanged`], without
+    /// reading its version. Calls `progress` with every new state. Never sends the
     /// update again. Also waits after an [unknown](State::Unknown) answer,
     /// since the device may update anyway; a device that does not restart
     /// within the budget ends in [`State::Timeout`] then.
