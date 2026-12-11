@@ -110,7 +110,9 @@ with `--no-cache`, or run `fritz cache clear`.
   `--token` first, show the plan, and pass `--token` with `--expect <offered
   version>` only after the user confirms. Never repeat it, whatever the
   outcome; after `timeout` or `unknown`, only read `fritz firmware` and tell
-  the user.
+  the user. After `certificate_changed`, the device presents a new
+  certificate: never trust it on your own; tell the user to check it and run
+  `fritz tls trust`.
 - Error 866 means the device wants a second factor; `fritz` never gives one.
   867 (blocked, up to an hour) and 868 (busy, up to two minutes) are
   temporary: wait instead of retrying in a loop. 606 means the user lacks

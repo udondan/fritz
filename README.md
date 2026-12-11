@@ -1185,7 +1185,11 @@ the time since the update was sent: `accepted`, `installing`, `restarting`
 and the outcome. That is `updated` once the device answers with a lower
 uptime, the same serial number and the offered version, `not_updated` if it
 comes back with the old one, `failed` if it reports an error, `rejected` if
-it refuses the update, or `timeout`. When the connection breaks while the
+it refuses the update, or `timeout`. An update can give the device a new
+TLS certificate: if it answers with another certificate than the pinned one,
+the outcome is `certificate_changed`, at once rather than after the budget.
+Check the new certificate, trust it with `fritz tls trust`, and read the
+version with `fritz firmware`. When the connection breaks while the
 update is sent, the device may or may not update: the first state is then
 `unknown`, and it waits all the same, unless `--no-wait` is given. `fritz
 firmware update` never sends the update again on its own, and exits with an error unless the outcome is `updated`

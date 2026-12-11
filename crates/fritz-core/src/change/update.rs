@@ -17,8 +17,11 @@
 //! [restarts](State::Restarting) and is back once it answers with a lower
 //! uptime than before and the same serial number; then the update is
 //! [done](State::Updated) if it runs the offered version, and
-//! [not done](State::NotUpdated) if not. Every step is logged: as tracing
-//! events of this module, and in the audit log.
+//! [not done](State::NotUpdated) if not. A device that presents another
+//! certificate than the pinned one ends the wait at once with
+//! [`State::CertificateChanged`]: its version is not read until the new
+//! certificate is trusted. Every step is logged: as tracing events of this
+//! module, and in the audit log.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -107,6 +110,10 @@ pub enum State {
     Failed,
     /// The update is not done within the time to wait.
     Timeout,
+    /// The device answers with another certificate than the pinned one,
+    /// like a device whose update renewed it. Whether it runs the new
+    /// version is not read: that needs the new certificate trusted first.
+    CertificateChanged,
     /// The connection broke while the update was sent, so whether the
     /// device got it is unknown.
     Unknown,
@@ -124,6 +131,9 @@ impl State {
             Self::NotUpdated => "the device restarted, but does not run the new version",
             Self::Failed => "the device reports that the update failed",
             Self::Timeout => "the update is not done within the time to wait",
+            Self::CertificateChanged => {
+                "the device answers with another certificate than the pinned one; check it, trust it with `fritz tls trust`, then read the version with `fritz firmware`"
+            }
             Self::Unknown => {
                 "the connection broke while the update was sent; the device may or may not update"
             }
@@ -148,6 +158,7 @@ impl fmt::Display for State {
             Self::NotUpdated => "not_updated",
             Self::Failed => "failed",
             Self::Timeout => "timeout",
+            Self::CertificateChanged => "certificate_changed",
             Self::Unknown => "unknown",
         };
         f.write_str(name)

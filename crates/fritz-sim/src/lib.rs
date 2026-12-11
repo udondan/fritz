@@ -79,7 +79,7 @@ mod web;
 pub use callmonitor::CallMonitor;
 use device::{Device, Fault, Hooks, short_id};
 pub use fixture::{Answer, Error, Fixture};
-use tls::TlsListener;
+use tls::{Certificate, TlsListener};
 use web::Web;
 
 /// The user name the simulator accepts by default.
@@ -176,13 +176,17 @@ pub enum Injection {
     /// old version and a failed last update. With `error`, the update
     /// fails before the restart: after `installing` requests the update
     /// state is `Error`, and the device never goes down. With `serial`,
-    /// another device comes back: it answers this serial number.
+    /// another device comes back: it answers this serial number. With
+    /// `certificate`, a simulator that serves HTTPS comes back with a new
+    /// certificate, like a device whose update renewed it: new connections
+    /// see it, and [`Sim::fingerprint`] returns it.
     Update {
         installed: Option<String>,
         installing: u32,
         down: u32,
         error: bool,
         serial: Option<String>,
+        certificate: bool,
     },
     /// Posts of the page `page` of `/data.lua` whose form field `field` is
     /// `value` fail with 500, after the page took the form, like a page
@@ -226,6 +230,7 @@ impl Injection {
             down,
             error: false,
             serial: None,
+            certificate: false,
         }
     }
 
@@ -301,7 +306,6 @@ pub struct Request {
 #[derive(Debug)]
 pub struct Sim {
     url: Url,
-    fingerprint: Option<Fingerprint>,
     shared: Arc<Shared>,
     server: JoinHandle<io::Result<()>>,
 }
@@ -327,7 +331,7 @@ impl Sim {
         let scheme = if options.https { "https" } else { "http" };
         let url = Url::parse(&format!("{scheme}://{}", listener.local_addr()?))
             .map_err(io::Error::other)?;
-        let https = options.https;
+        let certificate = options.https.then(Certificate::new);
         let shared = Arc::new(Shared {
             options,
             inner: Mutex::new(Inner {
@@ -337,21 +341,21 @@ impl Sim {
                 requests: Vec::new(),
                 down: 0,
                 update: None,
+                certificate: certificate.clone(),
             }),
         });
         let app = Router::new()
             .fallback(handle)
             .with_state(Arc::clone(&shared));
-        let (server, fingerprint) = if https {
-            let (listener, fingerprint) = TlsListener::new(listener);
-            let server = tokio::spawn(axum::serve(listener, app).into_future());
-            (server, Some(fingerprint))
-        } else {
-            (tokio::spawn(axum::serve(listener, app).into_future()), None)
+        let server = match certificate {
+            Some(certificate) => {
+                let listener = TlsListener::new(listener, certificate);
+                tokio::spawn(axum::serve(listener, app).into_future())
+            }
+            None => tokio::spawn(axum::serve(listener, app).into_future()),
         };
         Ok(Self {
             url,
-            fingerprint,
             shared,
             server,
         })
@@ -362,9 +366,11 @@ impl Sim {
         &self.url
     }
 
-    /// The fingerprint of the certificate, if the simulator serves HTTPS.
+    /// The fingerprint of the certificate it serves now, if the simulator
+    /// serves HTTPS.
     pub fn fingerprint(&self) -> Option<Fingerprint> {
-        self.fingerprint
+        let certificate = self.shared.lock().certificate.clone();
+        certificate.as_ref().map(Certificate::fingerprint)
     }
 
     /// A client builder for the simulator, with its credentials and, for
@@ -375,7 +381,7 @@ impl Sim {
             options.username.clone(),
             SecretString::from(options.password.clone()),
         );
-        match self.fingerprint {
+        match self.fingerprint() {
             Some(fingerprint) => builder.pin(fingerprint),
             None => builder,
         }
@@ -438,6 +444,8 @@ struct Inner {
     down: u32,
     /// A firmware update that is running.
     update: Option<Pending>,
+    /// The certificate, if the simulator serves HTTPS.
+    certificate: Option<Certificate>,
 }
 
 /// A firmware update that is running, see [`Injection::Update`].
@@ -448,6 +456,7 @@ struct Pending {
     down: u32,
     error: bool,
     serial: Option<String>,
+    certificate: bool,
 }
 
 impl Shared {
@@ -673,6 +682,7 @@ impl Inner {
             down,
             error,
             serial,
+            certificate,
         }) = update.cloned()
         else {
             return;
@@ -683,6 +693,7 @@ impl Inner {
             down,
             error,
             serial,
+            certificate,
         };
         let state = "NewX_AVM-DE_UpdateState";
         self.device
@@ -714,6 +725,13 @@ impl Inner {
             );
             self.update = None;
             return false;
+        }
+        // The device restarts with its new certificate, so connections
+        // after the restart see it.
+        if std::mem::take(&mut update.certificate)
+            && let Some(certificate) = &self.certificate
+        {
+            certificate.renew();
         }
         if update.down > 0 {
             update.down -= 1;
@@ -870,6 +888,7 @@ mod tests {
             requests: Vec::new(),
             down: 0,
             update: None,
+            certificate: None,
         }
     }
 

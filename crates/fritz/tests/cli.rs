@@ -4415,6 +4415,7 @@ mod update {
             down: 1,
             error: false,
             serial: None,
+            certificate: false,
         });
         let output = setup.update("5s").await;
         failure(&output);
