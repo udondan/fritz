@@ -465,7 +465,7 @@ struct Inner {
 }
 
 /// A firmware update that is running, see [`Injection::Update`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Pending {
     installed: Option<String>,
     installing: u32,
@@ -758,9 +758,9 @@ impl Inner {
             update.down -= 1;
             return true;
         }
-        if let Some(update) = self.update.take() {
-            self.finish_update(update);
-        }
+        let update = update.clone();
+        self.update = None;
+        self.finish_update(update);
         false
     }
 

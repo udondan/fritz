@@ -11,17 +11,17 @@ impl Inner {
         if action != "X_AVM-DE_CheckUpdate" || !service.matches("UserInterface1") {
             return;
         }
-        let check = self.injections.iter().find_map(|i| match i {
-            Injection::Check { checking, offered } => Some((*checking, offered.clone())),
-            _ => None,
-        });
-        let Some(check) = check else {
+        let check = self
+            .injections
+            .iter()
+            .find(|i| matches!(i, Injection::Check { .. }));
+        let Some(Injection::Check { checking, offered }) = check.cloned() else {
             return;
         };
         let state = "NewX_AVM-DE_UpdateState";
         self.device
             .set_output("UserInterface1", "GetInfo", state, "Started");
-        self.check = Some(check);
+        self.check = Some((checking, offered));
     }
 
     /// Moves a running check for a new version on by one request, and sets

@@ -100,7 +100,7 @@ pub async fn firmware(reader: &mut Reader) -> Result<Firmware, Error> {
 /// background, with the update state `Started` meanwhile: the state is read
 /// again every [`CHECK_INTERVAL`] until the check is done, for at most
 /// [`CHECK_BUDGET`]. A check that is not done by then gives the state
-/// [`State::Unknown`].
+/// [`State::Unknown`], unless the device offered an update already.
 ///
 /// # Errors
 ///
@@ -132,25 +132,15 @@ pub async fn check_within(
     let mut firmware = firmware(reader).await?;
     while firmware.update_state.as_deref() == Some(STARTED) {
         if start.elapsed() >= budget {
-            tracing::warn!(
-                waited = ?start.elapsed(),
-                "the device did not finish its check for a new version"
-            );
-            if firmware.state != State::Available {
-                firmware.state = State::Unknown;
-            }
+            tracing::warn!(?budget, "the device did not finish its check");
             break;
         }
         tracing::debug!("the device still looks for a new version");
         sleep(interval).await;
         firmware = self::firmware(reader).await?;
     }
-    tracing::info!(
-        state = ?firmware.state,
-        installed = ?firmware.installed,
-        offered = ?firmware.offered,
-        "checked for a new firmware version"
-    );
+    let offered = firmware.offered.as_deref();
+    tracing::info!(?firmware.state, ?offered, "checked for a new firmware version");
     Ok(firmware)
 }
 
@@ -183,13 +173,14 @@ pub(crate) fn build(info: &Values, interface: Option<&Values>, extended: &Values
 }
 
 /// Whether an update is offered, by the flag `NewUpgradeAvailable` and the
-/// update state. A failed check makes it unknown, never `none`.
+/// update state. A failed check, or one that is still running, makes it
+/// unknown, never `none`.
 fn state(interface: &Values) -> State {
     let flag = interface.flag("NewUpgradeAvailable");
     let update = interface.get("NewX_AVM-DE_UpdateState");
     if flag == Some(true) || update == Some("UpdateAvailable") {
         State::Available
-    } else if matches!(update, Some("Error" | "Unknown")) {
+    } else if matches!(update, Some("Error" | "Unknown" | STARTED)) {
         State::Unknown
     } else if flag == Some(false) || update == Some("NoUpdate") {
         State::NoUpdate
@@ -213,6 +204,8 @@ mod tests {
             ("0", "Error", State::Unknown),
             ("", "Unknown", State::Unknown),
             ("", "Stopped", State::Unknown),
+            ("0", "Started", State::Unknown),
+            ("1", "Started", State::Available),
             ("", "", State::Unknown),
         ] {
             let interface = values(&[
