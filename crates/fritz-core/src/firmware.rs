@@ -83,7 +83,7 @@ pub async fn firmware(reader: &mut Reader) -> Result<Firmware, Error> {
 /// The firmware from the answers of `DeviceInfo:GetInfo`,
 /// `UserInterface:GetInfo`, if the device gave one, and
 /// `UserInterface:X_AVM-DE_GetInfo`.
-fn build(info: &Values, interface: Option<&Values>, extended: &Values) -> Firmware {
+pub(crate) fn build(info: &Values, interface: Option<&Values>, extended: &Values) -> Firmware {
     let state = interface.map_or(State::Unknown, state);
     let interface = interface.cloned().unwrap_or_default();
     let installed = info

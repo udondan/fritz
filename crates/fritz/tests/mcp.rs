@@ -811,6 +811,8 @@ async fn shows_the_mesh_without_the_host_list() {
 /// The tools that change the device, in builds with the feature `write`.
 #[cfg(feature = "write")]
 mod change {
+    use std::collections::BTreeMap;
+
     use fritz_core::identity::Identity;
 
     use super::*;
@@ -967,6 +969,106 @@ mod change {
         let error = failure(&client, "fritz_plan_change", reboot).await;
         let message = error["error"].as_str().unwrap();
         assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
+        client.cancel().await.unwrap();
+    }
+
+    const CRITICAL: (&str, &str) = ("FRITZ_ALLOW_CRITICAL", "1");
+    const UPDATE: &str = "X_AVM-DE_DoUpdate";
+
+    /// A simulator of a device that offers 8.51.
+    async fn offering() -> Sim {
+        let out: BTreeMap<String, String> = [
+            ("NewUpgradeAvailable", "1"),
+            ("NewX_AVM-DE_BuildType", "Release"),
+            ("NewX_AVM-DE_UpdateState", "Stopped"),
+            ("NewX_AVM-DE_Version", "8.51"),
+        ]
+        .into_iter()
+        .map(|(n, v)| (n.to_owned(), v.to_owned()))
+        .collect();
+        let fixture = fritz_sim::Fixture::load(FIXTURE).unwrap().with_answer(
+            "UserInterface1",
+            "GetInfo",
+            None,
+            fritz_sim::Answer::Ok(out),
+        );
+        Sim::start(fixture).await.unwrap()
+    }
+
+    fn updates(sim: &Sim) -> usize {
+        let requests = sim.requests();
+        let sent = requests
+            .iter()
+            .filter(|r| r.action.as_deref() == Some(UPDATE));
+        sent.count()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plans_and_starts_a_firmware_update_once() {
+        let setup = Setup {
+            sim: offering().await,
+            ..Setup::new("allow").await
+        };
+        setup
+            .sim
+            .inject(Injection::update("285.08.51", u32::MAX, 0));
+        let client = setup.connect(&[WRITE, CRITICAL]).await;
+        let info = client.peer_info().unwrap();
+        let instructions = info.instructions.as_deref().unwrap();
+        assert!(
+            instructions.contains("fritz_apply_firmware_update"),
+            "{instructions}"
+        );
+        let plan = success(&client, "fritz_plan_firmware_update", json!({})).await;
+        assert_eq!(plan["device"], identity());
+        assert_eq!(plan["installed"], "285.08.25", "{plan}");
+        assert_eq!(plan["offered"], "8.51", "{plan}");
+        assert_eq!(updates(&setup.sim), 0);
+
+        let wrong = json!({"token": plan["token"], "expect": "8.50"});
+        let error = failure(&client, "fritz_apply_firmware_update", wrong).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("8.50"), "{message}");
+        assert_eq!(updates(&setup.sim), 0);
+
+        let apply = json!({"token": plan["token"], "expect": "8.51"});
+        let report = success(&client, "fritz_apply_firmware_update", apply.clone()).await;
+        assert_eq!(report["outcome"], "accepted", "{report}");
+        assert_eq!(report["update_state"], "Started", "{report}");
+        // The device installs it now; the core tests show that the token
+        // is spent too.
+        let again = failure(&client, "fritz_apply_firmware_update", apply).await;
+        let message = again["error"].as_str().unwrap();
+        assert!(message.contains("installs an update already"), "{message}");
+        assert_eq!(updates(&setup.sim), 1);
+        let audit = setup.audit();
+        assert!(audit.contains("\"update_progress\""), "{audit}");
+        client.cancel().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn needs_the_critical_permit_and_an_offered_update() {
+        let setup = Setup {
+            sim: offering().await,
+            ..Setup::new("allow").await
+        };
+        let client = setup.connect(&[WRITE]).await;
+        let error = failure(&client, "fritz_plan_firmware_update", json!({})).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
+        // The permit is checked before the token.
+        let apply = json!({"token": "0123", "expect": "8.51"});
+        let error = failure(&client, "fritz_apply_firmware_update", apply).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
+        client.cancel().await.unwrap();
+        assert_eq!(updates(&setup.sim), 0);
+
+        let setup = Setup::new("allow").await;
+        let client = setup.connect(&[WRITE, CRITICAL]).await;
+        let error = failure(&client, "fritz_plan_firmware_update", json!({})).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("no update"), "{message}");
         client.cancel().await.unwrap();
     }
 }

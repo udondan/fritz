@@ -966,6 +966,7 @@ dependencies = [
  "toml",
  "tr064",
  "tracing",
+ "tracing-subscriber",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
 ]

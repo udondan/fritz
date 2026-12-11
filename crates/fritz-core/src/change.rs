@@ -27,11 +27,14 @@
 //! if that fails, it is not sent.
 //!
 //! [`Changer::plan_reboot`] and [`Changer::reboot`] restart the device the
-//! same way, see [`reboot`].
+//! same way, see [`reboot`], and [`Changer::plan_update`] and
+//! [`Changer::update`] install the firmware update the device offers, see
+//! [`update`].
 
 mod audit;
 pub mod reboot;
 mod tokens;
+pub mod update;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
@@ -91,6 +94,12 @@ pub enum Error {
     /// Another device answers after a restart.
     #[error("another device answers after the restart: {0}")]
     OtherDevice(Identity),
+    /// The device offers no firmware update to install.
+    #[error("no update to install: {0}")]
+    NoUpdate(String),
+    /// The device offers another version than the one expected.
+    #[error("the device offers version {offered}, not {expected}")]
+    OtherVersion { expected: String, offered: String },
     /// The tokens or the audit log cannot be read or written.
     #[error("cannot use {}", path.display())]
     State { path: PathBuf, source: io::Error },
@@ -331,12 +340,26 @@ impl Changer {
         name: &str,
         arguments: &[(String, String)],
     ) -> Result<Plan, Error> {
-        let plan = match self.try_plan(reference, name, arguments).await {
+        self.plan_for(reference, name, arguments, None, None).await
+    }
+
+    /// Like [`plan`](Self::plan), with a token that only redeems for the
+    /// same `scope`, like the version of a firmware update, and `details`
+    /// for the audit log.
+    async fn plan_for(
+        &mut self,
+        reference: &str,
+        name: &str,
+        arguments: &[(String, String)],
+        scope: Option<&str>,
+        details: Option<&BTreeMap<String, String>>,
+    ) -> Result<Plan, Error> {
+        let plan = match self.try_plan(reference, name, arguments, scope).await {
             Ok(plan) => plan,
             Err(error) => return Err(self.refuse(subject(reference, name, arguments), error)),
         };
         let planned = subject(&plan.service, name, arguments);
-        self.log(Event::Planned, planned, None, None)?;
+        self.log_details(Event::Planned, planned, None, None, details)?;
         Ok(plan)
     }
 
@@ -345,6 +368,7 @@ impl Changer {
         reference: &str,
         name: &str,
         arguments: &[(String, String)],
+        scope: Option<&str>,
     ) -> Result<Plan, Error> {
         let checked = self.check(reference, name, arguments).await?;
         let before = self.read_back(&checked, arguments).await?;
@@ -363,9 +387,8 @@ impl Changer {
             })
             .collect();
         let now = now();
-        let token =
-            self.tokens
-                .issue(&fingerprint(&checked, arguments), now, now + TTL.as_secs())?;
+        let fingerprint = fingerprint(&checked, arguments, scope);
+        let token = self.tokens.issue(&fingerprint, now, now + TTL.as_secs())?;
         Ok(Plan {
             device: checked.identity,
             service: short_id(&checked.service).to_owned(),
@@ -399,7 +422,7 @@ impl Changer {
             Ok(snapshots) => snapshots,
             Err(error) => return Err(self.refuse(refused, error)),
         };
-        let service = self.send(&checked, refused, token).await?;
+        let (service, _) = self.send(&checked, refused, token, None).await?;
         let sent = subject(&service, name, arguments);
         let after = self.read_back(&checked, arguments).await?;
         let checks: Vec<Check> = checked
@@ -443,19 +466,20 @@ impl Changer {
         }
     }
 
-    /// Redeems the token of a checked change, logs the change and sends
-    /// it. Returns the short ID of the service, like `DeviceConfig1`.
+    /// Redeems the token of a checked change, planned for `scope`, logs
+    /// the change and sends it. Returns the short ID of the service, like
+    /// `DeviceConfig1`, and the output arguments as the device answered
+    /// them.
     async fn send(
         &mut self,
         checked: &Checked,
         change: Subject<'_>,
         token: &str,
-    ) -> Result<String, Error> {
+        scope: Option<&str>,
+    ) -> Result<(String, Vec<(String, String)>), Error> {
         let arguments = change.arguments;
-        if let Err(error) = self
-            .tokens
-            .redeem(token, &fingerprint(checked, arguments), now())
-        {
+        let fingerprint = fingerprint(checked, arguments, scope);
+        if let Err(error) = self.tokens.redeem(token, &fingerprint, now()) {
             return Err(self.refuse(change, error));
         }
         let service = short_id(&checked.service).to_owned();
@@ -465,17 +489,19 @@ impl Changer {
             .iter()
             .map(|(n, v)| (n.as_str(), v.as_str()))
             .collect();
-        if let Err(error) = self
+        match self
             .client
             .call(&checked.service, &checked.action.name, &inputs)
             .await
         {
-            let error = Error::from(error);
-            // Logged as sending already, so a failed log loses nothing.
-            let _ = self.log(Event::Failed, sent, Some(&error), None);
-            return Err(error);
+            Ok(out) => Ok((service, out.into_iter().collect())),
+            Err(error) => {
+                let error = Error::from(error);
+                // Logged as sending already, so a failed log loses nothing.
+                let _ = self.log(Event::Failed, sent, Some(&error), None);
+                Err(error)
+            }
         }
-        Ok(service)
     }
 
     /// Checks a change: the class of the action, the arguments and the
@@ -649,6 +675,24 @@ impl Changer {
         error: Option<&Error>,
         verified: Option<bool>,
     ) -> Result<(), Error> {
+        self.log_details(
+            event,
+            subject,
+            error.map(ToString::to_string),
+            verified,
+            None,
+        )
+    }
+
+    /// Logs an event with details, like the versions of an update.
+    fn log_details(
+        &self,
+        event: Event,
+        subject: Subject<'_>,
+        error: Option<String>,
+        verified: Option<bool>,
+        details: Option<&BTreeMap<String, String>>,
+    ) -> Result<(), Error> {
         let arguments: Vec<(String, String)> = subject
             .arguments
             .iter()
@@ -662,8 +706,9 @@ impl Changer {
             service: subject.service,
             action: subject.action,
             arguments: &arguments,
-            error: error.map(ToString::to_string),
+            error,
             verified,
+            details,
         })
     }
 }
@@ -750,17 +795,19 @@ fn is_answer(error: &generic::Error) -> bool {
         || matches!(error, generic::Error::Tr064(error) if error.upnp_code().is_some())
 }
 
-/// A hash of what a token is for: the device, the action and the
-/// arguments in any order.
-fn fingerprint(checked: &Checked, arguments: &[(String, String)]) -> String {
+/// A hash of what a token is for: the device, the action, the arguments
+/// in any order, and the scope of the plan, if it has one.
+fn fingerprint(checked: &Checked, arguments: &[(String, String)], scope: Option<&str>) -> String {
     let mut arguments = arguments.to_vec();
     arguments.sort();
-    let change = serde_json::json!([
-        checked.identity.to_string(),
-        checked.service.service_id,
-        checked.action.name,
-        arguments,
-    ]);
+    let mut change = vec![
+        serde_json::json!(checked.identity.to_string()),
+        serde_json::json!(checked.service.service_id),
+        serde_json::json!(checked.action.name),
+        serde_json::json!(arguments),
+    ];
+    change.extend(scope.map(|scope| serde_json::json!(scope)));
+    let change = serde_json::Value::Array(change);
     tokens::hash(&change.to_string())
 }
 
