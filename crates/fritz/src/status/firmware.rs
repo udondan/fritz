@@ -5,25 +5,29 @@
 use std::io::Write;
 
 use anyhow::Context as _;
+use fritz_core::change;
 use fritz_core::firmware::{self, Firmware, State};
 
 use super::{pairs, reader};
+use crate::change::StateDir;
 use crate::context::Context;
 use crate::output::{Format, show};
 
 /// What is shown for a value the device does not report.
 const UNKNOWN: &str = "unknown";
 
-/// Prints the firmware state, after a check for a new version if `check`.
+/// Prints the firmware state, after a check for a new version if `check`
+/// names the directory of the audit log, which logs the check.
 pub(crate) async fn firmware(
     context: &Context,
-    check: bool,
+    check: Option<StateDir>,
     format: Format,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let mut reader = reader(context).await?;
-    let firmware = if check {
-        let checked = firmware::check(&mut reader).await;
+    let firmware = if let Some(state) = check {
+        let dir = state.dir()?;
+        let checked = change::check_firmware(&mut reader, &dir, "cli").await;
         checked.context("cannot check for a new version")?
     } else {
         let read = firmware::firmware(&mut reader).await;

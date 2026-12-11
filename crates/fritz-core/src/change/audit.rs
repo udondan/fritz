@@ -28,6 +28,8 @@ pub(crate) enum Event {
     UpdateProgress,
     /// A firmware update ended, with its outcome.
     UpdateFinished,
+    /// The device was asked for a new firmware version, which only reads.
+    FirmwareChecked,
 }
 
 /// A line of the log.

@@ -28,8 +28,8 @@ Unofficial, not affiliated with FRITZ! GmbH.
 - Records fixtures from a device (reads only) and anonymizes them, for
   [`fritz-sim`](https://crates.io/crates/fritz-sim)
 
-Changes to devices need the feature `write` (`change::Changer`). It is off by
-default, so builds without it can only read.
+Changes to devices (`change::Changer`) need a permit at run time, like
+`FRITZ_ALLOW_WRITE=1`, a device on the allow list and the token of a plan.
 
 ## Example
 

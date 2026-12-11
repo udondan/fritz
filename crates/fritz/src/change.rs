@@ -30,6 +30,16 @@ pub(crate) struct StateDir {
     state_dir: Option<PathBuf>,
 }
 
+impl StateDir {
+    /// The directory: `--state-dir`, `FRITZ_STATE_DIR` or the state
+    /// directory of the user.
+    pub(crate) fn dir(self) -> anyhow::Result<PathBuf> {
+        self.state_dir
+            .or_else(change::default_dir)
+            .context("cannot find the home directory, pass --state-dir")
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum ChangeCommand {
     /// Print the identity of the device, for `allow` and `deny` in the
@@ -85,10 +95,7 @@ pub(crate) async fn run(
 /// A changer of the device of the context, with the password, the
 /// permit of the environment and the lists of the configuration.
 pub(crate) async fn changer(context: &Context, state: StateDir) -> anyhow::Result<Changer> {
-    let dir = state
-        .state_dir
-        .or_else(change::default_dir)
-        .context("cannot find the home directory, pass --state-dir")?;
+    let dir = state.dir()?;
     let settings = Settings {
         permit: Permit::from_env(),
         targets: context.write_targets().clone(),

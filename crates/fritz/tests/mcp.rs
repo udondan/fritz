@@ -279,7 +279,9 @@ async fn reads_the_history_of_a_smart_home_device() {
 #[tokio::test(flavor = "multi_thread")]
 async fn reads_the_internet_and_the_firmware() {
     let sim = sim().await;
-    let client = connect(&sim).await;
+    let state = tempfile::tempdir().unwrap();
+    let dir = state.path().to_str().unwrap();
+    let client = connect_env(&sim, &[], &[("FRITZ_STATE_DIR", dir)]).await;
 
     let internet = success(&client, "fritz_internet", json!({})).await;
     assert_eq!(internet["status"], "Connected", "{internet}");
@@ -308,6 +310,16 @@ async fn reads_the_internet_and_the_firmware() {
         .filter(|r| r.authorized && r.action.as_deref() == Some("X_AVM-DE_CheckUpdate"))
         .count();
     assert_eq!(checks, 1);
+    // The check is logged; the read before it is not.
+    let audit = std::fs::read_to_string(state.path().join("audit.jsonl")).unwrap();
+    let lines: Vec<Value> = audit
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 1, "{audit}");
+    assert_eq!(lines[0]["event"], "firmware_checked", "{audit}");
+    assert_eq!(lines[0]["source"], "mcp", "{audit}");
+    assert_eq!(lines[0]["details"]["state"], "none", "{audit}");
     client.cancel().await.unwrap();
 }
 
@@ -821,8 +833,7 @@ async fn shows_the_mesh_without_the_host_list() {
     client.cancel().await.unwrap();
 }
 
-/// The tools that change the device, in builds with the feature `write`.
-#[cfg(feature = "write")]
+/// The tools that change the device.
 mod change {
     use std::collections::BTreeMap;
 
@@ -855,6 +866,11 @@ mod change {
         /// Starts `fritz mcp` with the configuration, a state directory and
         /// the variables.
         async fn connect(&self, vars: &[(&str, &str)]) -> Client {
+            self.connect_with(&[], vars).await
+        }
+
+        /// Like [`Self::connect`], with more arguments for `fritz mcp`.
+        async fn connect_with(&self, extra: &[&str], vars: &[(&str, &str)]) -> Client {
             let config = self.dir.path().join("config.toml");
             let state = self.dir.path().join("state");
             let mut all = vec![
@@ -862,7 +878,7 @@ mod change {
                 ("FRITZ_STATE_DIR", state.to_str().unwrap()),
             ];
             all.extend_from_slice(vars);
-            connect_env(&self.sim, &[], &all).await
+            connect_env(&self.sim, extra, &all).await
         }
 
         fn enabled(&self) -> Option<String> {
@@ -921,6 +937,24 @@ mod change {
         let annotations = apply.annotations.as_ref().unwrap();
         assert_eq!(annotations.read_only_hint, Some(false));
         assert_eq!(annotations.destructive_hint, Some(true));
+        client.cancel().await.unwrap();
+    }
+
+    /// `--write` allows changes like `FRITZ_ALLOW_WRITE=1`, and critical
+    /// changes still need `FRITZ_ALLOW_CRITICAL=1`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn allows_changes_with_the_flag_write() {
+        let setup = Setup::new("allow").await;
+        let client = setup.connect_with(&["--write"], &[]).await;
+        let plan = success(&client, "fritz_plan_change", enable("0")).await;
+        let change = with_token(enable("0"), &plan["token"]);
+        let outcome = success(&client, "fritz_apply_change", change).await;
+        assert_eq!(outcome["verified"], true, "{outcome}");
+        assert_eq!(setup.enabled().as_deref(), Some("0"));
+        let reboot = json!({"service": "DeviceConfig1", "action": "Reboot"});
+        let error = failure(&client, "fritz_plan_change", reboot).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
         client.cancel().await.unwrap();
     }
 

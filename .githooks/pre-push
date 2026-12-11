@@ -34,7 +34,7 @@ if [[ ${FRITZ_COVERAGE:-docker} == native ]]; then
 	# Test binaries of earlier builds would add their stale line counts to the
 	# report, so measure from a clean build directory.
 	rm -rf target/llvm-cov-target
-	"${cargo[@]}" llvm-cov --workspace --all-features --lcov --output-path target/lcov.info --quiet
+	"${cargo[@]}" llvm-cov --workspace --lcov --output-path target/lcov.info --quiet
 else
 	if ! docker info >/dev/null 2>&1; then
 		echo "Docker is not running; start it, or set FRITZ_COVERAGE=native" >&2

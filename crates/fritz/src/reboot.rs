@@ -1,5 +1,4 @@
-//! `fritz reboot`: restarts the device and waits until it is back, in
-//! builds with the feature `write`.
+//! `fritz reboot`: restarts the device and waits until it is back.
 
 use std::io::Write;
 use std::time::Duration;

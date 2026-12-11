@@ -7,7 +7,6 @@
 
 mod auth;
 mod cache;
-#[cfg(feature = "write")]
 mod change;
 mod completion;
 mod context;
@@ -23,7 +22,6 @@ mod mcp;
 mod output;
 mod personal;
 mod qr;
-#[cfg(feature = "write")]
 mod reboot;
 mod settings;
 mod status;
@@ -31,7 +29,6 @@ mod system;
 mod tls;
 mod tr64;
 mod traffic;
-#[cfg(feature = "write")]
 mod update;
 mod version;
 mod watch;
@@ -167,8 +164,7 @@ enum Command {
     ///
     /// Also automatic updates and the last update. Only reads what the
     /// device knows; `fritz firmware check` asks it to look for a new version
-    /// first. In builds with the feature `write`, `fritz firmware update`
-    /// installs the offered update.
+    /// first. `fritz firmware update` installs the offered update.
     Firmware {
         #[command(subcommand)]
         command: Option<FirmwareCommand>,
@@ -280,29 +276,33 @@ enum Command {
     ///
     /// Needs `FRITZ_ALLOW_WRITE=1`, and the identity of the device on the allow
     /// list in the configuration.
-    #[cfg(feature = "write")]
     Change(change::ChangeArgs),
     /// Restart the device, and with `--wait` wait until it is back.
     ///
     /// Shows the plan and a token first; `--token` restarts. Critical: needs
     /// `FRITZ_ALLOW_WRITE=1`, `FRITZ_ALLOW_CRITICAL=1` and the device on the
     /// allow list.
-    #[cfg(feature = "write")]
     Reboot(reboot::RebootArgs),
     /// Serve the state of the device over MCP on stdin and stdout. Only
-    /// reads.
+    /// reads, unless `--write` or `FRITZ_ALLOW_WRITE=1` allows changes.
     Mcp {
         /// Also offer the calls, the phonebooks and the event log, which
         /// name people and numbers.
         #[arg(long, env = "FRITZ_MCP_PERSONAL")]
         personal: bool,
+        /// Also offer the tools that plan and apply changes, like
+        /// `FRITZ_ALLOW_WRITE=1`. Critical changes need
+        /// `FRITZ_ALLOW_CRITICAL=1` as well, and the device has to be on
+        /// the allow list.
+        #[arg(long)]
+        write: bool,
     },
     /// Record the answers of read-only actions as test fixtures.
     Capture(CaptureArgs),
     /// Turn raw captures into fixtures, and check fixtures for personal data.
     #[command(subcommand)]
     Fixture(FixtureCommand),
-    /// The version, commit, build date, target and features of this build.
+    /// The version, commit, build date and target of this build.
     Version {
         /// Ask GitHub whether a newer release exists. Exits with 0 when this
         /// is the latest version, 10 when a newer one exists, and 1 on
@@ -361,7 +361,8 @@ enum FirmwareCommand {
     /// Only reads: the device asks its update server and changes nothing
     /// but the update it offers. Waits up to 30 seconds for the device to
     /// finish its check; the state is `unknown` if it has not by then.
-    Check,
+    /// The check is logged in the audit log.
+    Check(change::StateDir),
     /// Install the firmware update the device offers, and wait until it runs
     /// it.
     ///
@@ -370,7 +371,6 @@ enum FirmwareCommand {
     /// `FRITZ_ALLOW_WRITE=1`, `FRITZ_ALLOW_CRITICAL=1` and the device on the
     /// allow list. The device is down for several minutes; the update is
     /// never sent again on its own.
-    #[cfg(feature = "write")]
     Update(update::UpdateArgs),
 }
 
@@ -550,8 +550,8 @@ async fn main() -> anyhow::Result<()> {
     };
     let result = match cli.command {
         // Before stdout is locked: the transport writes to it.
-        Command::Mcp { personal } => match load() {
-            Ok(ctx) => mcp::serve(ctx, personal).await,
+        Command::Mcp { personal, write } => match load() {
+            Ok(ctx) => mcp::serve(ctx, personal, write).await,
             Err(e) => Err(e),
         },
         command => run(command, format, load).await,
@@ -651,9 +651,10 @@ async fn firmware(
     out: &mut impl io::Write,
 ) -> anyhow::Result<()> {
     match command {
-        None => status::firmware(context, false, format, out).await,
-        Some(FirmwareCommand::Check) => status::firmware(context, true, format, out).await,
-        #[cfg(feature = "write")]
+        None => status::firmware(context, None, format, out).await,
+        Some(FirmwareCommand::Check(state)) => {
+            status::firmware(context, Some(state), format, out).await
+        }
         Some(FirmwareCommand::Update(args)) => {
             update::run(context, args, format, out, &mut io::stderr()).await
         }
@@ -743,9 +744,7 @@ async fn run(
         Command::Tr064(command) => tr64(&load()?, command, format, out).await,
         Command::Cache(CacheCommand::Show) => cache::show(&cache::open()?, format, out),
         Command::Cache(CacheCommand::Clear) => cache::clear(&cache::open()?, out),
-        #[cfg(feature = "write")]
         Command::Change(args) => change::run(&load()?, args, format, out).await,
-        #[cfg(feature = "write")]
         Command::Reboot(args) => reboot::run(&load()?, args, format, out, &mut io::stderr()).await,
         Command::Capture(args) => capture(&load()?, args).await,
         Command::Fixture(command) => fixture(&command),
@@ -898,9 +897,14 @@ mod tests {
     #[tokio::test]
     #[should_panic(expected = "Command::Mcp must be handled before run()")]
     async fn run_panics_for_mcp() {
-        let _ = run(Command::Mcp { personal: false }, Format::Text, || {
-            panic!("load not expected")
-        })
+        let _ = run(
+            Command::Mcp {
+                personal: false,
+                write: false,
+            },
+            Format::Text,
+            || panic!("load not expected"),
+        )
         .await;
     }
 }

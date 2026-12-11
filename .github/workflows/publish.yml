@@ -137,7 +137,6 @@ jobs:
         with:
           tool: cross
 
-      # Releases are built without the feature write.
       - name: Build
         env:
           CARGO: ${{ matrix.cross && 'cross' || 'cargo' }}

@@ -2,9 +2,8 @@
 //! action would change and issues a token, and [apply](Changer::apply)
 //! makes the change with that token and reads the values back.
 //!
-//! Only builds with the feature `write` have this module. A change has to
-//! pass every one of these checks, before anything is sent to the control
-//! URL of the action:
+//! A change has to pass every one of these checks, before anything is sent
+//! to the control URL of the action:
 //!
 //! 1. The action is a change: a [write](Class::Write), allowed by
 //!    `FRITZ_ALLOW_WRITE=1`, or a [critical](Class::Critical) one, which
@@ -32,6 +31,7 @@
 //! [`update`].
 
 mod audit;
+mod check;
 pub mod reboot;
 mod tokens;
 pub mod update;
@@ -51,6 +51,7 @@ use crate::names::{Sensitivity, sensitivity};
 use crate::policy::{self, Class};
 use crate::redact;
 use audit::{Audit, Entry, Event};
+pub use check::check_firmware;
 use tokens::Tokens;
 
 /// The environment variable that allows changes.

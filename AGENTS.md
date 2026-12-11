@@ -32,9 +32,10 @@ Cargo workspace:
   with `--personal` (`FRITZ_MCP_PERSONAL=true`). Strings from the device, like
   host names and SSIDs, are untrusted; the MCP instructions tell the model to
   treat them as data.
-- Changes need the cargo feature `write` (`fritz/write` enables
-  `fritz-core/write` and `fritz_core::change`), `FRITZ_ALLOW_WRITE=1` at run
-  time, and a device on the allow list and not on the deny list. A plan shows
+- There is one build; nothing is gated at build time. Changes
+  (`fritz_core::change`) need `FRITZ_ALLOW_WRITE=1` at run time (or
+  `fritz mcp --write`), critical ones `FRITZ_ALLOW_CRITICAL=1` too, and a
+  device on the allow list and not on the deny list. A plan shows
   the current and new values and returns a token, which apply requires; every
   change is audited (`change/audit.rs`). SECURITY.md lists all checks.
 - `fritz-sim` serves the fixtures in

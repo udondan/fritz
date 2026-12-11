@@ -13,4 +13,4 @@ fi
 # Test binaries of earlier builds would add their stale line counts to the
 # report, so measure from a clean build.
 cargo llvm-cov clean --workspace
-cargo llvm-cov --workspace --all-features --lcov --output-path target/lcov.info --quiet
+cargo llvm-cov --workspace --lcov --output-path target/lcov.info --quiet
