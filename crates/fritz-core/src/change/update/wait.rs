@@ -49,7 +49,9 @@ impl Watch {
         }
         tokio::time::sleep(interval.min(left)).await;
         self.polls += 1;
-        Some(self.deadline.saturating_duration_since(Instant::now()))
+        // No time left for a poll: one would only time out, like a device
+        // that does not answer.
+        Some(self.deadline.saturating_duration_since(Instant::now())).filter(|left| !left.is_zero())
     }
 }
 
@@ -111,7 +113,10 @@ impl Changer {
         }
         while let Some(left) = watch.sleep(wait.interval).await {
             if !back {
-                let answer = tokio::time::timeout(left, update.sources.poll(&self.client)).await;
+                // A poll gets an interval at least: one cut short by the
+                // end of the wait would look like a device that is down.
+                let limit = left.max(wait.interval);
+                let answer = tokio::time::timeout(limit, update.sources.poll(&self.client)).await;
                 let poll = poll_answer(watch.polls, answer, &mut report);
                 match self.observe(update, &mut report, &mut watch, poll, &mut progress)? {
                     Next::Wait => continue,

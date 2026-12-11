@@ -341,7 +341,13 @@ async fn times_out_when_the_device_keeps_installing() {
         interval: Duration::from_millis(10),
         budget: Duration::from_millis(60),
     };
-    let report = changer.wait_update(&update, wait, |_| {}).await.unwrap();
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, wait, |state| seen.push(state))
+        .await
+        .unwrap();
+    // It never stopped answering, also not on the last poll.
+    assert_eq!(seen, [State::Installing, State::Timeout]);
     assert_eq!(report.outcome, State::Timeout);
     assert_eq!(report.update_state.as_deref(), Some("Started"));
 }
@@ -650,6 +656,30 @@ async fn goes_on_waiting_when_the_device_answers_again_without_a_restart() {
         "{seen:?}"
     );
     assert_eq!(seen.last(), Some(&State::Updated));
+    assert_eq!(setup.sent(), 1);
+}
+
+#[tokio::test]
+async fn counts_a_device_that_answers_too_late_as_down() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::update("285.08.51", 100, 0));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    setup
+        .sim
+        .inject(Injection::Delay(Duration::from_millis(500)));
+    let wait = Wait {
+        interval: Duration::from_millis(10),
+        budget: Duration::from_millis(100),
+    };
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, wait, |state| seen.push(state))
+        .await
+        .unwrap();
+    assert_eq!(seen, [State::Installing, State::Restarting, State::Timeout]);
+    assert_eq!(report.outcome, State::Timeout);
     assert_eq!(setup.sent(), 1);
 }
 
