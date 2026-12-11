@@ -1,5 +1,6 @@
 //! A capture of the simulator gives the fixture it serves.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -18,10 +19,6 @@ const PERSONAL: [&str; 6] = [
     "responses/X_AVM-DE_OnTel1/GetPhonebook@",
     "responses/X_AVM-DE_OnTel1/GetPhonebookList.json",
 ];
-
-/// The list of the clients of the wireless networks, which a capture does
-/// not read; its fixtures are written by hand.
-const WLAN_CLIENTS: &str = "lists/wlandevicelist.xml";
 
 /// The fixture directories, like `fritzbox-7690/8.25`.
 fn fixtures() -> Vec<PathBuf> {
@@ -63,6 +60,9 @@ async fn capturing_the_simulator_gives_the_fixture() {
         };
         let capture = capture::run(&client, &plan, &options, |_| {}).await;
         assert!(capture.stopped.is_none(), "{:?}", capture.stopped);
+        let names: Vec<&str> = capture.lists.iter().map(|l| l.name).collect();
+        let unique: HashSet<&str> = names.iter().copied().collect();
+        assert_eq!(unique.len(), names.len(), "each list once: {names:?}");
 
         let out = tempfile::tempdir().unwrap();
         capture::write(&plan, &capture, out.path()).unwrap();
@@ -75,7 +75,6 @@ async fn capturing_the_simulator_gives_the_fixture() {
             !name.starts_with("api")
                 && !name.starts_with("data")
                 && !name.starts_with("homeauto")
-                && !name.starts_with(WLAN_CLIENTS)
                 && !PERSONAL.iter().any(|p| name.starts_with(p))
         });
         let actual = files(out.path());
