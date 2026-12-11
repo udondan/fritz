@@ -109,7 +109,8 @@ with `--no-cache`, or run `fritz cache clear`.
   `fritz firmware update`, which takes the device down for several minutes.
   Run it only when the user asks to install the update: run it without
   `--token` first, show the plan with its preconditions (backup, stable
-  power, wired connection), and pass `--token` with `--expect <offered
+  power, wired connection, a time when nobody needs internet, WLAN or
+  telephony), and pass `--token` with `--expect <offered
   version>` only after the user confirms. Never repeat it, whatever the
   outcome; after `timeout` or `unknown`, only read `fritz firmware` and tell
   the user. After `certificate_changed`, the device presents a new

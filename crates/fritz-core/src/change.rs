@@ -95,7 +95,7 @@ pub enum Error {
     #[error("another device answers after the restart: {0}")]
     OtherDevice(Identity),
     /// Another model answers after a firmware update.
-    #[error("another model answers after the restart: {after}, not {before}")]
+    #[error("another model answers after the restart: {after:?}, not {before:?}")]
     OtherModel { before: String, after: String },
     /// The device offers no firmware update to install.
     #[error("no update to install: {0}")]

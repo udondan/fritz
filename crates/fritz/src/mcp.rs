@@ -516,7 +516,7 @@ impl Server {
 
     #[tool(
         description = "Reads the firmware state: `state` (available, none, unknown or unsupported), installed and offered version, info URL, whether auto update is on, and the last update. Reports what the device already knows; with `check`, it asks the device to look for a new version first, which only reads. Installs nothing; fritz_plan_firmware_update does, where changes are allowed. After fritz_apply_firmware_update, use it to see whether the device runs the new version. Use it to tell whether an update is pending; fritz_overview has only a summary.",
-        annotations(read_only_hint = true, open_world_hint = false)
+        annotations(read_only_hint = true, open_world_hint = true)
     )]
     async fn fritz_firmware(&self, Parameters(query): Parameters<FirmwareQuery>) -> CallToolResult {
         self.respond(async {

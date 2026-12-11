@@ -692,7 +692,7 @@ async fn refuses_another_model_after_the_restart() {
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "another model answers after the restart: FRITZ!Box 7590, not FRITZ!Box 7690"
+        "another model answers after the restart: \"FRITZ!Box 7590\", not \"FRITZ!Box 7690\""
     );
     assert_eq!(setup.sent(), 1);
     let audit = setup.audit();

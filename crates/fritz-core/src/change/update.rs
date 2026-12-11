@@ -583,11 +583,14 @@ pub fn same_version(a: &str, b: &str) -> bool {
 }
 
 /// The last two numbers of a version, like `(8, 51)` of `285.08.51`.
+/// `None` unless every part of it is a number.
 fn numbers(version: &str) -> Option<(u32, u32)> {
-    let mut parts = version.trim().rsplit('.');
-    let minor = parts.next()?.parse().ok()?;
-    let major = parts.next()?.parse().ok()?;
-    Some((major, minor))
+    let parts = version.trim().split('.').map(|p| p.parse().ok());
+    let parts: Vec<u32> = parts.collect::<Option<_>>()?;
+    match parts[..] {
+        [.., major, minor] => Some((major, minor)),
+        _ => None,
+    }
 }
 
 /// The values of a report for the audit log.
@@ -643,6 +646,7 @@ mod tests {
         assert!(!same_version("285.08.51", "8.5"));
         assert!(same_version("8.51-beta", "8.51-beta"));
         assert!(!same_version("8.51-beta", "8.51"));
+        assert!(!same_version("851", "8.51"));
         assert!(!same_version("", "8.51"));
     }
 
@@ -679,6 +683,7 @@ mod tests {
             offering(available, "7.99", "Stopped"),
             // Versions that cannot be compared.
             offering(available, "8.51-beta", "Stopped"),
+            offering(available, "nonsense.08.51", "Stopped"),
             Firmware {
                 installed: Some("unknown".to_owned()),
                 ..firmware.clone()
