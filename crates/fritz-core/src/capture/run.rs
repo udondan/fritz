@@ -15,7 +15,7 @@ use crate::redact;
 
 /// The getters that return the path of a list document: the action, the
 /// output with the path, and the file the document is stored in.
-const LISTS: [(&str, &str, &str); 2] = [
+const LISTS: [(&str, &str, &str); 3] = [
     (
         "X_AVM-DE_GetHostListPath",
         "NewX_AVM-DE_HostListPath",
@@ -25,6 +25,11 @@ const LISTS: [(&str, &str, &str); 2] = [
         "X_AVM-DE_GetMeshListPath",
         "NewX_AVM-DE_MeshListPath",
         "meshlist.json",
+    ),
+    (
+        "X_AVM-DE_GetWLANDeviceListPath",
+        "NewX_AVM-DE_WLANDeviceListPath",
+        "wlandevicelist.xml",
     ),
 ];
 
@@ -92,7 +97,9 @@ pub struct Capture {
 /// Calls the getters the plan decided to call, one after the other, and
 /// reports each answer to `progress`. An indexed getter is called with
 /// rising indexes until it fails or [`Options::max_entries`] is reached.
-/// The host and mesh lists are fetched at the paths their getters return.
+/// The host, mesh and WLAN client lists are fetched at the paths their
+/// getters return, each once: every wireless network returns the same list
+/// of all clients.
 ///
 /// Errors that concern a single call are recorded. The run stops at errors
 /// that would recur on every call or put the account at risk: missing or
@@ -211,6 +218,9 @@ impl<P: FnMut(&Response)> Caller<'_, P> {
     /// Fetches a list document and records it, or the error that ends the
     /// run.
     async fn fetch(&mut self, name: &'static str, path: &str) -> Result<(), Error> {
+        if self.capture.lists.iter().any(|list| list.name == name) {
+            return Ok(());
+        }
         tokio::time::sleep(self.options.delay).await;
         let outcome = match self.client.get(path).await.map_err(redact::error) {
             Ok(document) => Ok(document),
@@ -381,6 +391,11 @@ mod tests {
             Some(("devicehostlist.xml", "/devicehostlist.lua?sid=1".to_owned()))
         );
         assert_eq!(list_path("X_AVM-DE_GetHostListPath", out("")), None);
+        let wlan = |name: &str| (name == "NewX_AVM-DE_WLANDeviceListPath").then_some("/w");
+        assert_eq!(
+            list_path("X_AVM-DE_GetWLANDeviceListPath", wlan),
+            Some(("wlandevicelist.xml", "/w".to_owned()))
+        );
         assert_eq!(list_path("X_AVM-DE_GetMeshListPath", out("/x")), None);
         assert_eq!(list_path("GetInfo", out("/x")), None);
     }

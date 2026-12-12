@@ -131,7 +131,8 @@ pub enum Error {
 /// exists. Nothing is written unless the result is clean.
 pub fn anonymize(raw: &Path, out: &Path, private: &[String]) -> Result<usize, Error> {
     let files = read_tree(raw)?;
-    let mut mapper = Mapper::new(descriptions(&files, Path::new("")));
+    let mut mapper = Mapper::new(descriptions(&files, Path::new("")))
+        .with_models(files.iter().map(|(_, text)| text.as_str()));
     let files = files
         .into_iter()
         .map(|(file, text)| {
@@ -174,9 +175,14 @@ pub fn check(dir: &Path, private: &[String]) -> Result<Vec<Finding>, Error> {
     let mut protocols = HashMap::new();
     for (file, text) in &files {
         let root = fixture_root(file);
-        let protocol = protocols
-            .entry(root)
-            .or_insert_with(|| Mapper::new(descriptions(&files, root)));
+        let protocol = protocols.entry(root).or_insert_with(|| {
+            Mapper::new(descriptions(&files, root)).with_models(
+                files
+                    .iter()
+                    .filter(|(file, _)| fixture_root(file) == root)
+                    .map(|(_, text)| text.as_str()),
+            )
+        });
         let mut mapper = protocol.fresh();
         anonymize_file(&mut mapper, file, text, dir)?;
         let mut kinds: Vec<Kind> = mapper.replaced.iter().map(|(kind, _)| *kind).collect();
