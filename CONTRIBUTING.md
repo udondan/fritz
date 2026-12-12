@@ -83,10 +83,16 @@ mise exec -- tdqs lint --file crates/fritz/tests/data/mcp-tools.json --fail-on w
 
 ## A real device
 
-Never send a write action to a real device, also not to check a change by
-hand. Against a real device, only actions that read (`Get*` without side
-effects) and discovery are allowed. Every write path is tested against
-`fritz-sim` only.
+Never send a write action to a device that is in use, also not to check a
+change by hand. Against such a device, only actions that read (`Get*`
+without side effects) and discovery are allowed.
+
+Writes go only to a dedicated test device that nobody relies on. Every
+write path is tested on such a device once, and `fritz-sim` is aligned with
+what the device does, see
+[Align the sim with a real device](#align-the-sim-with-a-real-device).
+Development and the automated tests never write to a real device; they run
+against `fritz-sim`.
 
 ## Project rules
 
@@ -214,9 +220,9 @@ a real device does after a change: which other values change along with it,
 how long it takes, which faults it returns. To find out, run the same
 scenario against a test device and against the simulator, and compare the
 two runs. A scenario with a change changes the device it runs against, so
-use a device set aside for tests, which nobody relies on, never your home
-router; the rule in [A real device](#a-real-device) still holds for
-development and tests. A scenario of reads alone is safe on any device.
+use a dedicated test device, which nobody relies on, never your home
+router, see [A real device](#a-real-device). A scenario of reads alone is
+safe on any device.
 
 1. Capture the test device and anonymize the capture into a fixture, as in
    [Fixtures from other models](#fixtures-from-other-models), or use the
