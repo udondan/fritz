@@ -189,6 +189,12 @@ repository:
    `192.0.2.1` or `device-1`; the same value always gets the same
    placeholder. If any replaced value or private pattern is still found
    afterwards, nothing is written and the affected files are listed.
+
+   A fixture of a new FRITZ!OS version of a device that already has one
+   gets its placeholders anew. Give the device's own serial number the
+   placeholder of the older fixture, swapping it with the value that has it,
+   so that the simulator can update the older fixture into the new one as
+   the same device (`Injection::Update` with `fixture`).
 6. Check all fixtures and read through the new one before opening a pull
    request:
 

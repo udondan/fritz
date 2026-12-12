@@ -4456,6 +4456,8 @@ mod update {
             serial: None,
             model: None,
             certificate: false,
+            state: None,
+            fixture: None,
         });
         let output = setup.update("5s").await;
         failure(&output);

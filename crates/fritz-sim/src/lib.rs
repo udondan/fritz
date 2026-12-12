@@ -75,12 +75,14 @@ pub mod dns;
 mod fixture;
 mod soap;
 mod tls;
+mod update;
 mod web;
 
 pub use callmonitor::CallMonitor;
 use device::{Device, Fault, Hooks, short_id};
 pub use fixture::{Answer, Error, Fixture};
 use tls::{Certificate, TlsListener};
+use update::Pending;
 use web::Web;
 
 /// The user name the simulator accepts by default.
@@ -178,9 +180,17 @@ pub enum Injection {
     /// fails before the restart: after `installing` requests the update
     /// state is `Error`, and the device never goes down. With `serial`,
     /// another device comes back: it answers this serial number, and with
-    /// `model`, this model name. With `certificate`, a simulator that serves HTTPS comes back with a new
-    /// certificate, like a device whose update renewed it: new connections
-    /// see it, and [`Sim::fingerprint`] returns it.
+    /// `model`, this model name. With `certificate`, a simulator that serves
+    /// HTTPS comes back with a new certificate, like a device whose update
+    /// renewed it: new connections see it, and [`Sim::fingerprint`] returns
+    /// it. With `state`, the call and `GetInfo` answer this update state
+    /// while the device installs, in place of `Started`: a FRITZ!Box 7690
+    /// with FRITZ!OS 8.25 answered `Stopped`. With `fixture`, the name of a
+    /// [bundled](Fixture::bundled) fixture like `fritzbox-7690/8.51`, the
+    /// device comes back as that fixture, with its services, answers, lists
+    /// and pages, and only the uptime reset to 0; `installed` is then not
+    /// used, the fixture tells the version. Changes made before the update
+    /// are not kept.
     Update {
         installed: Option<String>,
         installing: u32,
@@ -189,6 +199,8 @@ pub enum Injection {
         serial: Option<String>,
         model: Option<String>,
         certificate: bool,
+        state: Option<String>,
+        fixture: Option<String>,
     },
     /// A call of `X_AVM-DE_CheckUpdate` of `UserInterface1` starts a check
     /// for a new version, which the device runs after it answered: the
@@ -243,6 +255,8 @@ impl Injection {
             serial: None,
             model: None,
             certificate: false,
+            state: None,
+            fixture: None,
         }
     }
 
@@ -401,7 +415,20 @@ impl Sim {
     }
 
     /// Changes how the simulator behaves from the next request on.
+    ///
+    /// # Panics
+    ///
+    /// For an [update](Injection::Update) to a fixture that is not
+    /// bundled or does not load.
     pub fn inject(&self, injection: Injection) {
+        if let Injection::Update {
+            fixture: Some(name),
+            ..
+        } = &injection
+            && let Err(error) = Fixture::bundled(name)
+        {
+            panic!("no bundled fixture {name}: {error}");
+        }
         self.shared.lock().injections.push(injection);
     }
 
@@ -462,18 +489,6 @@ struct Inner {
     check: Option<(u32, Option<String>)>,
     /// The certificate, if the simulator serves HTTPS.
     certificate: Option<Certificate>,
-}
-
-/// A firmware update that is running, see [`Injection::Update`].
-#[derive(Debug, Clone)]
-struct Pending {
-    installed: Option<String>,
-    installing: u32,
-    down: u32,
-    error: bool,
-    serial: Option<String>,
-    model: Option<String>,
-    certificate: bool,
 }
 
 impl Shared {
@@ -683,138 +698,6 @@ impl Inner {
         let device = &mut self.device;
         device.set_output("DeviceInfo1", "GetInfo", "NewUpTime", "0")?;
         device.set_output("DeviceInfo1", "GetInfo", "NewSerialNumber", &serial?)
-    }
-
-    /// Starts a firmware update after a call of `X_AVM-DE_DoUpdate`, if a
-    /// test [injected](Injection::Update) one, and answers `Started`.
-    fn start_update(&mut self, service: &Service, action: &str, out: &mut [(String, String)]) {
-        if action != "X_AVM-DE_DoUpdate" || !service.matches("UserInterface1") {
-            return;
-        }
-        let update = self
-            .injections
-            .iter()
-            .find(|i| matches!(i, Injection::Update { .. }));
-        let Some(Injection::Update {
-            installed,
-            installing,
-            down,
-            error,
-            serial,
-            model,
-            certificate,
-        }) = update.cloned()
-        else {
-            return;
-        };
-        let update = Pending {
-            installed,
-            installing,
-            down,
-            error,
-            serial,
-            model,
-            certificate,
-        };
-        let state = "NewX_AVM-DE_UpdateState";
-        self.device
-            .set_output("UserInterface1", "GetInfo", state, "Started");
-        for (name, value) in out.iter_mut() {
-            if name == state {
-                "Started".clone_into(value);
-            }
-        }
-        self.update = Some(update);
-    }
-
-    /// Moves a running firmware update on by one request. Returns whether
-    /// the request breaks off, because the device restarts.
-    fn advance_update(&mut self) -> bool {
-        let Some(update) = &mut self.update else {
-            return false;
-        };
-        if update.installing > 0 {
-            update.installing -= 1;
-            return false;
-        }
-        if update.error {
-            self.device.set_output(
-                "UserInterface1",
-                "GetInfo",
-                "NewX_AVM-DE_UpdateState",
-                "Error",
-            );
-            self.update = None;
-            return false;
-        }
-        // The device restarts with its new certificate, so connections
-        // after the restart see it.
-        if std::mem::take(&mut update.certificate)
-            && let Some(certificate) = &self.certificate
-        {
-            certificate.renew();
-        }
-        if update.down > 0 {
-            update.down -= 1;
-            return true;
-        }
-        let update = update.clone();
-        self.update = None;
-        self.finish_update(update);
-        false
-    }
-
-    /// The state after the restart of a firmware update: `installed` is the
-    /// new version, or `None` if the update failed. With `serial` or
-    /// `model`, another device came back.
-    fn finish_update(&mut self, update: Pending) {
-        let Pending {
-            installed,
-            serial,
-            model,
-            ..
-        } = update;
-        let device = &mut self.device;
-        if let Some(serial) = serial {
-            let _ = device.set_output("DeviceInfo1", "GetInfo", "NewSerialNumber", &serial);
-        }
-        if let Some(model) = model {
-            let _ = device.set_output("DeviceInfo1", "GetInfo", "NewModelName", &model);
-        }
-        let old = device
-            .state("DeviceInfo1", "SoftwareVersion")
-            .unwrap_or_default()
-            .to_owned();
-        let _ = device.set_output("DeviceInfo1", "GetInfo", "NewUpTime", "0");
-        let ui = "UserInterface1";
-        let extended = "X_AVM-DE_GetInfo";
-        let Some(installed) = installed else {
-            let _ = device.set_output(ui, "GetInfo", "NewX_AVM-DE_UpdateState", "Stopped");
-            let _ = device.set_output(ui, extended, "NewX_AVM-DE_UpdateSuccessful", "failed");
-            return;
-        };
-        let outputs = [
-            (
-                "DeviceInfo1",
-                "GetInfo",
-                "NewSoftwareVersion",
-                installed.as_str(),
-            ),
-            (ui, "GetInfo", "NewUpgradeAvailable", "0"),
-            (ui, "GetInfo", "NewX_AVM-DE_UpdateState", "NoUpdate"),
-            (ui, "GetInfo", "NewX_AVM-DE_Version", ""),
-            (
-                ui,
-                extended,
-                "NewX_AVM-DE_CurrentFwVersion",
-                installed.as_str(),
-            ),
-            (ui, extended, "NewX_AVM-DE_LastFwVersion", old.as_str()),
-            (ui, extended, "NewX_AVM-DE_UpdateSuccessful", "succeeded"),
-        ];
-        for (service, getter, argument, value) in outputs {
-            let _ = device.set_output(service, getter, argument, value);
-        }
     }
 
     fn hooks(&self, service: &Service, action: &str) -> Hooks {

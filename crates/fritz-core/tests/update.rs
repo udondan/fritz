@@ -6,7 +6,9 @@ use std::time::Duration;
 use fritz_core::change::reboot::Wait;
 use fritz_core::change::update::{PRECONDITIONS, State, WARNING};
 use fritz_core::change::{Changer, Error, Permit, Settings};
+use fritz_core::firmware;
 use fritz_core::identity::{Identity, Targets};
+use fritz_core::read::Reader;
 use fritz_sim::{Answer, Fixture, Injection, Options, Sim};
 
 const ROUTER: &str = concat!(
@@ -286,6 +288,8 @@ async fn tells_when_the_device_comes_back_with_the_old_version() {
         serial: None,
         model: None,
         certificate: false,
+        state: None,
+        fixture: None,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
@@ -311,6 +315,8 @@ async fn tells_when_the_update_fails_before_the_restart() {
         serial: None,
         model: None,
         certificate: false,
+        state: None,
+        fixture: None,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
@@ -339,6 +345,8 @@ async fn stops_when_the_device_comes_back_with_another_certificate() {
         serial: None,
         model: None,
         certificate: true,
+        state: None,
+        fixture: None,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
@@ -364,6 +372,131 @@ async fn stops_when_the_device_comes_back_with_another_certificate() {
     assert_eq!(report.waited, Some(0));
     assert_eq!(setup.sent(), 1);
     assert_eq!(setup.events().last().unwrap(), "update_finished");
+}
+
+/// The bundled fixture of the device after its update.
+const UPDATED: &str = "fritzbox-7690/8.51";
+
+/// An action of FRITZ!OS 8.51 that 8.25 lacks.
+const ONLY_IN_8_51: (&str, &str) = ("WANCommonInterfaceConfig1", "X_AVM-DE_GetAddonInfos");
+
+/// The update as a FRITZ!Box 7690 ran it from FRITZ!OS 8.25 to 8.51: the
+/// call and the next poll answer `Stopped`, then the device restarts and
+/// comes back as the 8.51 fixture, with a new certificate if `certificate`.
+fn as_recorded(certificate: bool) -> Injection {
+    Injection::Update {
+        installed: None,
+        installing: 1,
+        down: 2,
+        error: false,
+        serial: None,
+        model: None,
+        certificate,
+        state: Some("Stopped".to_owned()),
+        fixture: Some(UPDATED.to_owned()),
+    }
+}
+
+/// Whether the device answers the action of 8.51 that 8.25 lacks.
+async fn runs_8_51(sim: &Sim) -> bool {
+    let client = sim.client().build().unwrap();
+    let description = client.description().await.unwrap();
+    let (service, action) = ONLY_IN_8_51;
+    let service = description.service(service).unwrap();
+    client.call(service, action, &[]).await.is_ok()
+}
+
+#[tokio::test]
+async fn comes_back_as_the_device_with_the_new_firmware() {
+    let setup = Setup::offered().await;
+    assert!(!runs_8_51(&setup.sim).await);
+    setup.sim.inject(as_recorded(false));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    let report = update.report();
+    // The device answers the call with `Stopped`, not `Started`.
+    assert_eq!(report.outcome, State::Accepted);
+    assert_eq!(report.update_state.as_deref(), Some("Stopped"));
+
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, FAST, |state| seen.push(state))
+        .await
+        .unwrap();
+    assert_eq!(
+        seen,
+        [State::Installing, State::Restarting, State::Updated],
+        "{report:?}"
+    );
+    // Both fixtures have the serial number of the same device.
+    assert_eq!(report.device, setup.identity);
+    assert_eq!(report.installed.as_deref(), Some("285.08.51"));
+    assert_eq!(report.uptime, Some(0));
+    assert_eq!(report.last_update_result.as_deref(), Some("succeeded"));
+    assert_eq!(setup.sent(), 1);
+    assert!(runs_8_51(&setup.sim).await);
+}
+
+#[tokio::test]
+async fn replays_the_update_of_the_device_with_its_new_certificate() {
+    let setup = Setup::offered_https().await;
+    let pinned = setup.sim.fingerprint().unwrap();
+    setup.sim.inject(as_recorded(true));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.51").await.unwrap();
+    assert_eq!(update.report().update_state.as_deref(), Some("Stopped"));
+    let mut seen = Vec::new();
+    let report = changer
+        .wait_update(&update, FAST, |state| seen.push(state))
+        .await
+        .unwrap();
+    // As on the device: the wait stops at the new certificate.
+    assert_eq!(seen, [State::Installing, State::CertificateChanged]);
+    assert_eq!(report.outcome, State::CertificateChanged);
+    assert_eq!(setup.sent(), 1);
+
+    // Once the new certificate is trusted, the device runs 8.51.
+    let found = setup.sim.fingerprint().unwrap();
+    assert_ne!(found, pinned);
+    // The device may still restart: the first connections break off.
+    let mut reader = None;
+    for _ in 0..5 {
+        if let Ok(ready) = Reader::new(setup.sim.client().build().unwrap()).await {
+            reader = Some(ready);
+            break;
+        }
+    }
+    let mut reader = reader.expect("the device answers after its restart");
+    let firmware = firmware::firmware(&mut reader).await.unwrap();
+    assert_eq!(firmware.installed.as_deref(), Some("285.08.51"));
+    assert_eq!(firmware.state, firmware::State::NoUpdate);
+    assert_eq!(
+        setup.sim.state("DeviceInfo1", "SerialNumber").as_deref(),
+        Some(SERIAL)
+    );
+    assert!(runs_8_51(&setup.sim).await);
+}
+
+#[test]
+#[should_panic(expected = "no bundled fixture fritzbox-7690/0.00")]
+fn refuses_an_update_to_a_fixture_that_is_not_bundled() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let sim = runtime
+        .block_on(Sim::start(Fixture::load(ROUTER).unwrap()))
+        .unwrap();
+    sim.inject(Injection::Update {
+        installed: None,
+        installing: 1,
+        down: 2,
+        error: false,
+        serial: None,
+        model: None,
+        certificate: false,
+        state: None,
+        fixture: Some("fritzbox-7690/0.00".to_owned()),
+    });
 }
 
 #[tokio::test]
@@ -653,6 +786,8 @@ async fn refuses_another_device_after_the_restart() {
         serial: Some("AABBCC000002".to_owned()),
         model: None,
         certificate: false,
+        state: None,
+        fixture: None,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
@@ -680,6 +815,8 @@ async fn refuses_another_model_after_the_restart() {
         serial: None,
         model: Some("FRITZ!Box 7590".to_owned()),
         certificate: false,
+        state: None,
+        fixture: None,
     });
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
