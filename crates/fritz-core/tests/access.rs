@@ -96,6 +96,26 @@ async fn finds_a_host_with_a_mac_address_only_by_it() {
 }
 
 #[tokio::test]
+async fn finds_a_host_without_a_mac_address_by_an_ip_address_only_one_item_has() {
+    let sim = sim().await;
+    let mut reader = reader(&sim).await;
+    let unique = Host {
+        ip: Some("192.0.2.10".to_owned()),
+        ..Host::default()
+    };
+    let access = access::access(&mut reader, &unique).await.unwrap();
+    assert_eq!(access.internet.as_deref(), Some("granted"));
+    assert_eq!(access.blocked, Some(false));
+    // Two items of the host list have this address: neither is taken.
+    let shared = Host {
+        ip: Some("192.0.2.57".to_owned()),
+        ..Host::default()
+    };
+    let access = access::access(&mut reader, &shared).await.unwrap();
+    assert_eq!(access, Access::default());
+}
+
+#[tokio::test]
 async fn reads_the_online_time_of_a_host() {
     let entry = Answer::Ok(
         [

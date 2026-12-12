@@ -152,7 +152,7 @@ pub async fn access(reader: &mut Reader, host: &Host) -> Result<Access, Error> {
         None => None,
     };
     let time_budget = entry.number("NewTimeMax").filter(|max: &u64| *max > 0);
-    let time_used = time_budget.map(|_| entry.number("NewTimeUsed").unwrap_or_default());
+    let time_used = time_budget.and(entry.number("NewTimeUsed"));
     Ok(Access {
         internet: listed
             .text("X_AVM-DE_WANAccess")
@@ -179,7 +179,7 @@ pub async fn access(reader: &mut Reader, host: &Host) -> Result<Access, Error> {
 }
 
 /// The item of `host` in the host list, by MAC address, or by IP address
-/// for a host without one. `None` if the device has no host list or the
+/// for a host without one if only one item has it. `None` if the device has no host list or the
 /// list not the host.
 async fn listed(reader: &mut Reader, host: &Host) -> Result<Option<Item>, Error> {
     let xml = reader
@@ -198,7 +198,13 @@ async fn listed(reader: &mut Reader, host: &Host) -> Result<Option<Item>, Error>
     let found = if mac.is_some() {
         items.iter().find(|i| by_mac(i))
     } else {
-        items.iter().find(|i| by_ip(i))
+        // Several rows can share an IP address: then none of them is sure
+        // to be the host.
+        let mut rows = items.iter().filter(|i| by_ip(i));
+        match (rows.next(), rows.next()) {
+            (Some(one), None) => Some(one),
+            _ => None,
+        }
     };
     Ok(found.cloned())
 }

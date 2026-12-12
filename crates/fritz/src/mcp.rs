@@ -239,10 +239,12 @@ pub(crate) struct HostsQuery {
     /// Part of the name, IP or MAC, ignoring case.
     search: Option<String>,
     /// The host with this MAC address, like `AA:BB:CC:DD:EE:FF`, with all
-    /// details instead of a page. Combines only with `active`.
+    /// details instead of a page. Combines only with `active`
+    /// and `access`.
     mac: Option<String>,
     /// The host with this IPv4 address, with all details instead of a page.
-    /// Combines only with `active`.
+    /// Combines only with `active`
+    /// and `access`.
     ip: Option<String>,
     /// Hosts to skip, for the next page. Default 0.
     #[serde(default)]

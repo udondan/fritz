@@ -208,16 +208,19 @@ fn profile(profile: &Profile) -> String {
 }
 
 /// The online time of a budget, like `30m of 2h 0m used, 1h 30m left,
-/// shared`. `None` without a budget.
+/// shared`, or only the budget if the device does not say how much is
+/// used. `None` without a budget.
 fn online_time(access: &Access) -> Option<String> {
     let budget = access.time_budget?;
-    let used = access.time_used.unwrap_or_default();
-    let left = access.time_remaining.unwrap_or_default();
     let shared = if access.time_shared == Some(true) {
         ", shared"
     } else {
         ""
     };
+    let Some(used) = access.time_used else {
+        return Some(format!("{} budget{shared}", duration(budget)));
+    };
+    let left = access.time_remaining.unwrap_or_default();
     Some(format!(
         "{} of {} used, {} left{shared}",
         duration(used),
@@ -352,10 +355,7 @@ mod tests {
             time_budget: Some(60),
             ..Access::default()
         };
-        assert_eq!(
-            online_time(&alone).as_deref(),
-            Some("0m of 1m used, 0m left")
-        );
+        assert_eq!(online_time(&alone).as_deref(), Some("1m budget"));
         assert_eq!(online_time(&Access::default()), None);
     }
 

@@ -244,7 +244,7 @@
           "type": "boolean"
         },
         "ip": {
-          "description": "The host with this IPv4 address, with all details instead of a page.\nCombines only with `active`.",
+          "description": "The host with this IPv4 address, with all details instead of a page.\nCombines only with `active`\nand `access`.",
           "type": [
             "string",
             "null"
@@ -260,7 +260,7 @@
           ]
         },
         "mac": {
-          "description": "The host with this MAC address, like `AA:BB:CC:DD:EE:FF`, with all\ndetails instead of a page. Combines only with `active`.",
+          "description": "The host with this MAC address, like `AA:BB:CC:DD:EE:FF`, with all\ndetails instead of a page. Combines only with `active`\nand `access`.",
           "type": [
             "string",
             "null"
