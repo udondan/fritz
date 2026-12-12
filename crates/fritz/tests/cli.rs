@@ -4527,3 +4527,77 @@ mod update {
         assert_eq!(setup.sent(), 0);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn prints_the_internet_access_and_the_access_profiles() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../fritz-sim/fixtures/fritzbox-7690/8.51"
+    );
+    let fixture = fritz_sim::Fixture::load(fixture).unwrap();
+    let sim = fritz_sim::Sim::start(fixture).await.unwrap();
+    let password = Some(fritz_sim::PASSWORD);
+    let json =
+        |output: &Output| -> serde_json::Value { serde_json::from_str(&success(output)).unwrap() };
+
+    let args = [
+        "-o",
+        "json",
+        "hosts",
+        "--mac",
+        "AA:BB:CC:00:00:15",
+        "--access",
+    ];
+    let host = json(&run(&sim, &args, password).await);
+    assert_eq!(host["access"]["internet"], "denied", "{host}");
+    assert_eq!(host["access"]["blocked"], true, "{host}");
+    assert_eq!(host["access"]["profile"]["name"], "name-2", "{host}");
+    let args = ["-o", "text", "hosts", "device-16", "--access"];
+    let text = success(&run(&sim, &args, password).await);
+    assert!(text.contains("\nInternet           denied\n"), "{text}");
+    assert!(text.contains("\nBlocked            yes\n"), "{text}");
+    assert!(
+        text.contains("\nProfile            name-2 (filtprof7361)\n"),
+        "{text}"
+    );
+    let text = success(&run(&sim, &["-o", "text", "hosts", "device-16"], password).await);
+    assert!(!text.contains("Profile"), "{text}");
+
+    let error = failure(&run(&sim, &["hosts", "--access"], password).await);
+    assert!(error.contains("--access"), "{error}");
+    let error = failure(&run(&sim, &["hosts", "device-121", "--access"], password).await);
+    assert!(
+        error.contains("2 hosts are named \"device-121\", give one by --mac or --ip"),
+        "{error}"
+    );
+
+    let profiles = json(&run(&sim, &["-o", "json", "profiles"], password).await);
+    assert_eq!(profiles.as_array().unwrap().len(), 5, "{profiles}");
+    assert_eq!(profiles[3]["name"], "name-2", "{profiles}");
+    let text = success(&run(&sim, &["-o", "text", "profiles"], password).await);
+    assert!(text.starts_with("ID "), "{text}");
+    assert!(text.contains("filtprof7361  name-2"), "{text}");
+
+    sim.inject(Injection::fault(
+        "X_AVM-DE_HostFilter1",
+        "GetFilterProfiles",
+        606,
+    ));
+    let error = failure(&run(&sim, &["profiles"], password).await);
+    assert!(
+        error.contains("the device has no access profiles, or the user may not read them"),
+        "{error}"
+    );
+    sim.clear_injections();
+    sim.inject(Injection::truncate(
+        "X_AVM-DE_HostFilter1",
+        "GetFilterProfiles",
+    ));
+    let error = failure(&run(&sim, &["profiles"], password).await);
+    assert!(error.contains("cannot read the access profiles"), "{error}");
+    let error = failure(&run(&sim, &args, password).await);
+    assert!(
+        error.contains("cannot read the internet access of the host"),
+        "{error}"
+    );
+}

@@ -3,6 +3,7 @@
 //!
 //! Unofficial, not affiliated with FRITZ! GmbH.
 
+pub mod access;
 pub mod anonymize;
 pub mod cache;
 pub mod callmonitor;

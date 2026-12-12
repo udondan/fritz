@@ -1,20 +1,24 @@
 //! `fritz hosts`: the host table, or one host with all details, found by
-//! its name or address.
+//! its name or address, and with `--access` its internet access.
+//! `fritz profiles`: the access profiles of the parental controls.
 
 use std::io::Write;
 use std::slice;
 
 use anyhow::{Context as _, bail};
-use clap::Args;
+use clap::{ArgGroup, Args};
+use fritz_core::access::{self, Access, Profile};
 use fritz_core::host::{self, Attachment, Detail, Lookup};
+use fritz_core::read::Reader;
 use fritz_core::status::{self, Host};
 
-use super::{duration, host_table, pairs, rates, reader, shortfall, yes_no};
+use super::{duration, host_table, pairs, rates, reader, shortfall, table, yes_no};
 use crate::context::Context;
 use crate::output::{Format, show};
 
 /// The filters of `fritz hosts`.
 #[derive(Debug, Args)]
+#[command(group = ArgGroup::new("one").args(["name", "mac", "ip"]))]
 pub(crate) struct HostsArgs {
     /// Only the hosts with this name, ignoring case: the hosts with exactly
     /// this name, or if there are none, the hosts whose name contains it.
@@ -34,6 +38,11 @@ pub(crate) struct HostsArgs {
     /// Only the hosts that are connected now.
     #[arg(long)]
     active: bool,
+    /// Also the internet access of the one host: allowed or blocked, its
+    /// access profile, and the online time and ticket time left where the
+    /// device reports them. Needs a host by name, --mac or --ip.
+    #[arg(long, requires = "one")]
+    access: bool,
 }
 
 /// Prints the hosts that match the filters, or one host with all details.
@@ -47,12 +56,12 @@ pub(crate) async fn hosts(
     let mut reader = reader(context).await?;
     let which = if args.active { "active host" } else { "host" };
     if let Some(lookup) = args.mac.or(args.ip) {
-        let mut detail = host::lookup(&mut reader, &lookup)
+        let detail = host::lookup(&mut reader, &lookup)
             .await
             .context("cannot read the host")?
             .filter(|d| !args.active || d.host.active)
             .with_context(|| format!("no {which} has {lookup}"))?;
-        add_addressing(context, slice::from_mut(&mut detail.host)).await;
+        let detail = complete(context, &mut reader, detail, args.access).await?;
         return show(&detail, format, out, host_detail);
     }
     let mut hosts = status::hosts(&mut reader)
@@ -67,17 +76,65 @@ pub(crate) async fn hosts(
         match hosts.hosts.pop() {
             None => bail!("no {which} is named {name:?}"),
             Some(found) if hosts.hosts.is_empty() => {
-                let mut detail = host::detail(&mut reader, found)
+                let detail = host::detail(&mut reader, found)
                     .await
                     .context("cannot read the host")?;
-                add_addressing(context, slice::from_mut(&mut detail.host)).await;
+                let detail = complete(context, &mut reader, detail, args.access).await?;
                 return show(&detail, format, out, host_detail);
             }
+            Some(_) if args.access => bail!(
+                "{} {which}s are named {name:?}, give one by --mac or --ip",
+                hosts.hosts.len() + 1
+            ),
             Some(found) => hosts.hosts.push(found),
         }
     }
     add_addressing(context, &mut hosts.hosts).await;
     show(&hosts, format, out, host_table)
+}
+
+/// Adds to one host how it got its address, and with `access` its
+/// internet access.
+async fn complete(
+    context: &Context,
+    reader: &mut Reader,
+    mut detail: Detail,
+    access: bool,
+) -> anyhow::Result<Detail> {
+    if access {
+        host::add_access(reader, &mut detail)
+            .await
+            .context("cannot read the internet access of the host")?;
+    }
+    add_addressing(context, slice::from_mut(&mut detail.host)).await;
+    Ok(detail)
+}
+
+/// Prints the access profiles of the parental controls. Fails if the
+/// device has none or does not let the user read them.
+pub(crate) async fn profiles(
+    context: &Context,
+    format: Format,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let mut reader = reader(context).await?;
+    let profiles = access::profiles(&mut reader)
+        .await
+        .context("cannot read the access profiles")?
+        .context("the device has no access profiles, or the user may not read them")?;
+    show(&profiles, format, out, |p, out| profile_table(p, out))
+}
+
+/// The access profiles, one row each.
+fn profile_table(profiles: &[Profile], out: &mut impl Write) -> anyhow::Result<()> {
+    let rows = profiles.iter().map(|p| {
+        vec![
+            p.id.clone(),
+            p.name.clone().unwrap_or_default(),
+            p.kind.clone().unwrap_or_default(),
+        ]
+    });
+    table(&["ID", "NAME", "TYPE"], rows, out)
 }
 
 /// Adds how the hosts got their addresses, from the web interface, see
@@ -99,6 +156,10 @@ pub(crate) async fn add_addressing(context: &Context, hosts: &mut [Host]) {
 /// One host with all details, a line for each.
 fn host_detail(detail: &Detail, out: &mut impl Write) -> anyhow::Result<()> {
     let host = &detail.host;
+    let access = detail.access.as_ref();
+    let internet = access
+        .and_then(|a| a.internet.clone())
+        .or_else(|| host.internet_access.clone());
     pairs(
         &[
             ("Name", host.name.clone()),
@@ -112,11 +173,57 @@ fn host_detail(detail: &Detail, out: &mut impl Write) -> anyhow::Result<()> {
             ("Interface", host.interface.clone()),
             ("Speed", host.speed.map(|s| format!("{s} Mbit/s"))),
             ("Guest", host.guest.map(yes_no)),
-            ("Internet", host.internet_access.clone()),
+            ("Internet", internet),
+            ("Blocked", access.and_then(|a| a.blocked).map(yes_no)),
+            (
+                "Profile",
+                access.and_then(|a| a.profile.as_ref()).map(profile),
+            ),
+            ("Online time", access.and_then(online_time)),
+            (
+                "Ticket left",
+                access.and_then(|a| a.ticket_remaining).map(duration),
+            ),
+            (
+                "Tickets ahead",
+                access
+                    .and_then(|a| a.tickets_in_advance)
+                    .map(|n| n.to_string()),
+            ),
             ("Attached to", detail.attached_to.as_ref().map(attachment)),
         ],
         out,
     )
+}
+
+/// A profile by its name and ID, like `Kids (filtprof7361)`, or its ID
+/// alone.
+fn profile(profile: &Profile) -> String {
+    let label = profile.label();
+    if label == profile.id {
+        label.to_owned()
+    } else {
+        format!("{label} ({})", profile.id)
+    }
+}
+
+/// The online time of a budget, like `30m of 2h 0m used, 1h 30m left,
+/// shared`. `None` without a budget.
+fn online_time(access: &Access) -> Option<String> {
+    let budget = access.time_budget?;
+    let used = access.time_used.unwrap_or_default();
+    let left = access.time_remaining.unwrap_or_default();
+    let shared = if access.time_shared == Some(true) {
+        ", shared"
+    } else {
+        ""
+    };
+    Some(format!(
+        "{} of {} used, {} left{shared}",
+        duration(used),
+        duration(budget),
+        duration(left)
+    ))
 }
 
 /// The node a host is connected to and how, like
@@ -171,6 +278,7 @@ mod tests {
                 rate_down: Some(866_700),
                 rate_up: Some(433_300),
             }),
+            access: None,
         };
         assert_eq!(
             text(|out| host_detail(&detail, out)),
@@ -197,5 +305,80 @@ mod tests {
         };
         assert_eq!(attachment(&lan), "device-51, LAN");
         assert_eq!(attachment(&Attachment::default()), "?");
+    }
+
+    #[test]
+    fn prints_the_internet_access_of_a_host() {
+        let detail = Detail {
+            host: Host {
+                name: Some("device-10".to_owned()),
+                internet_access: Some("granted".to_owned()),
+                ..Host::default()
+            },
+            access: Some(Access {
+                internet: Some("denied".to_owned()),
+                blocked: Some(false),
+                profile: Some(Profile {
+                    id: "filtprof7361".to_owned(),
+                    name: Some("Kids\u{1b}".to_owned()),
+                    kind: Some("Personal".to_owned()),
+                }),
+                time_budget: Some(7200),
+                time_used: Some(1800),
+                time_remaining: Some(5400),
+                time_shared: Some(true),
+                ticket_remaining: Some(2700),
+                tickets_in_advance: Some(2),
+            }),
+            ..Detail::default()
+        };
+        assert_eq!(
+            text(|out| host_detail(&detail, out)),
+            "Name               device-10\n\
+             Active             no\n\
+             Internet           denied\n\
+             Blocked            no\n\
+             Profile            Kids\u{FFFD} (filtprof7361)\n\
+             Online time        30m of 2h 0m used, 1h 30m left, shared\n\
+             Ticket left        45m\n\
+             Tickets ahead      2\n"
+        );
+        let id = Profile {
+            id: "filtprof1".to_owned(),
+            ..Profile::default()
+        };
+        assert_eq!(profile(&id), "filtprof1");
+        let alone = Access {
+            time_budget: Some(60),
+            ..Access::default()
+        };
+        assert_eq!(
+            online_time(&alone).as_deref(),
+            Some("0m of 1m used, 0m left")
+        );
+        assert_eq!(online_time(&Access::default()), None);
+    }
+
+    #[test]
+    fn prints_the_access_profiles() {
+        let profiles = [
+            Profile {
+                id: "filtprof1".to_owned(),
+                name: Some("Standard".to_owned()),
+                kind: Some("Standard".to_owned()),
+            },
+            Profile {
+                id: "filtprof3".to_owned(),
+                name: None,
+                kind: None,
+            },
+        ];
+        let printed = text(|out| profile_table(&profiles, out));
+        assert!(
+            printed.contains("filtprof1  Standard  Standard"),
+            "{printed}"
+        );
+        assert!(printed.starts_with("ID"), "{printed}");
+        assert!(printed.contains("filtprof3"), "{printed}");
     }
 }

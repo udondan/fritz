@@ -22,6 +22,7 @@ fn detail(host: Host, attached_to: Option<Attachment>) -> Detail {
         host,
         lease_remaining: None,
         attached_to,
+        access: None,
     }
 }
 

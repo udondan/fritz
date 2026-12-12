@@ -1197,3 +1197,47 @@ async fn diagnoses_hosts_and_the_device() {
     }
     client.cancel().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_the_internet_access_and_the_access_profiles() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../fritz-sim/fixtures/fritzbox-7690/8.51"
+    );
+    let sim = Sim::start(fritz_sim::Fixture::load(fixture).unwrap())
+        .await
+        .unwrap();
+    let client = connect(&sim).await;
+
+    let host = success(
+        &client,
+        "fritz_hosts",
+        json!({"mac": "AA:BB:CC:00:00:15", "access": true}),
+    )
+    .await;
+    assert_eq!(host["name"], "device-16", "{host}");
+    assert_eq!(host["access"]["internet"], "denied", "{host}");
+    assert_eq!(host["access"]["blocked"], true, "{host}");
+    assert_eq!(host["access"]["profile"]["id"], "filtprof7361", "{host}");
+    assert_eq!(host["access"]["profile"]["name"], "name-2", "{host}");
+    let host = success(&client, "fritz_hosts", json!({"mac": "AA:BB:CC:00:00:15"})).await;
+    assert!(host.get("access").is_none(), "{host}");
+    let error = failure(&client, "fritz_hosts", json!({"access": true})).await;
+    assert_eq!(error["error"], "access needs mac or ip", "{error}");
+
+    let profiles = success(&client, "fritz_profiles", json!({})).await;
+    assert_eq!(profiles.as_array().unwrap().len(), 5, "{profiles}");
+    assert_eq!(profiles[1]["id"], "filtprof1", "{profiles}");
+    assert_eq!(profiles[1]["name"], "Standard", "{profiles}");
+    assert_eq!(profiles[3]["kind"], "Personal", "{profiles}");
+
+    sim.inject(Injection::fault(
+        "X_AVM-DE_HostFilter1",
+        "GetFilterProfiles",
+        606,
+    ));
+    let error = failure(&client, "fritz_profiles", json!({})).await;
+    let error = error["error"].as_str().unwrap();
+    assert!(error.contains("no access profiles"), "{error}");
+    client.cancel().await.unwrap();
+}

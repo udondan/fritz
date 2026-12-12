@@ -11,6 +11,7 @@ use std::net::Ipv4Addr;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::access::{self, Access};
 use crate::generic::Error;
 use crate::lists::{self, Branch};
 use crate::read::{Reader, Values};
@@ -99,6 +100,10 @@ pub struct Detail {
     /// The mesh node the host is connected to, if the mesh list names one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attached_to: Option<Attachment>,
+    /// The internet access of the host under the parental controls, only
+    /// when asked for, see [`access::access`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access: Option<Access>,
 }
 
 /// How a host is connected to a node of the mesh.
@@ -170,6 +175,17 @@ pub async fn detail(reader: &mut Reader, host: Host) -> Result<Detail, Error> {
     complete(reader, host, entry.as_ref()).await
 }
 
+/// Adds the internet access of the host to `detail`, see
+/// [`access::access`].
+///
+/// # Errors
+///
+/// The errors of [`access::access`].
+pub async fn add_access(reader: &mut Reader, detail: &mut Detail) -> Result<(), Error> {
+    detail.access = Some(access::access(reader, &detail.host).await?);
+    Ok(())
+}
+
 /// The entry of the host with the MAC address `mac`, if the device has one.
 async fn entry(reader: &mut Reader, mac: Option<&str>) -> Result<Option<Values>, Error> {
     let Some(mac) = mac else { return Ok(None) };
@@ -202,6 +218,7 @@ async fn complete(
         host,
         lease_remaining,
         attached_to,
+        access: None,
     })
 }
 

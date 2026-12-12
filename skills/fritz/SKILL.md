@@ -46,6 +46,8 @@ or paste them.
 | Which devices are (or were) on the network? | `fritz hosts`, `fritz hosts --active`|
 | Everything about one device                 | `fritz hosts <name>`, `--mac <MAC>`, `--ip <IP>` (exit 1: not found) |
 | Which devices match a name or address part? | `fritz hosts --search <text>`        |
+| May a device use the internet, which profile? | `fritz hosts <name> --access`      |
+| Which access profiles (parental controls)?  | `fritz profiles`                     |
 | How are the mesh repeaters connected?       | `fritz mesh` (with IP addresses)     |
 | Which repeater is a device connected to?    | `fritz mesh --tree`                  |
 | Why can't I reach a device (NAS, printer)?  | `fritz diagnose <name> --port 445` (exit 1: a check failed) |

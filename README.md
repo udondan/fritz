@@ -344,6 +344,29 @@ request. TR-064 has no way to read them. The box forgets when a host was last
 connected after a while; `last_seen` is then empty. If the user cannot log in
 to the web interface, all three stay empty.
 
+`--access` adds the internet access of the one host under the parental
+controls: whether it may use the internet, whether it is blocked by hand, its
+access profile, and the online time and ticket time left where the box
+reports them. `fritz profiles` lists the access profiles. Both only read:
+
+```console
+$ fritz hosts tablet --access
+Name               tablet
+IP                 192.168.178.22
+MAC                02:00:5E:10:00:05
+Active             yes
+Internet           granted
+Blocked            no
+Profile            Kids (filtprof7361)
+Online time        30m of 2h 0m used, 1h 30m left
+$ fritz profiles
+ID            NAME      TYPE
+filtprof2               Guest
+filtprof1     Standard  Standard
+filtprof3               Unrestricted
+filtprof7361  Kids      Personal
+```
+
 ```console
 $ fritz mesh
 NODE      IP              ROLE    MODEL                   MAC
@@ -1074,7 +1097,8 @@ claude mcp add fritz -- fritz --host 192.168.178.1 --user agent mcp
 | `fritz_wlan`            | Wireless networks, guest network, `clients`, `details`      |
 | `fritz_interfaces`      | LAN and WLAN counters of bytes, packets, errors; LAN ports  |
 | `fritz_traffic`         | WAN rates, utilization, totals; averages: `sample_seconds`  |
-| `fritz_hosts`           | Known hosts, paginated, or one host by `mac` or `ip`        |
+| `fritz_hosts`           | Known hosts, paginated, or one host by `mac` or `ip`; `access` adds its internet access |
+| `fritz_profiles`        | Access profiles of the parental controls                    |
 | `fritz_mesh`            | Mesh nodes with IPs and links, or a tree of who is where    |
 | `fritz_diagnose`        | Checks a host end to end, or `router`; up to 8 `ports`      |
 | `fritz_powerline`       | Powerline adapters, whether active, updates                 |

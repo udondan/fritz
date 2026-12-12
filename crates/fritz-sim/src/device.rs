@@ -184,7 +184,9 @@ impl Device {
             return indexed(action, recording, arguments);
         }
         if recording.is_none()
-            && let Some(answer) = self.host_entry(id, action, arguments)
+            && let Some(answer) = self
+                .host_entry(id, action, arguments)
+                .or_else(|| self.host_filter(id, scpd, action, arguments))
         {
             return answer;
         }
@@ -268,6 +270,74 @@ impl Device {
         });
         Some(Ok(outputs.collect()))
     }
+
+    /// Answers the parental controls of one host by IPv4 address,
+    /// `GetWANAccessByIP` and `GetHostEntryByIP` of
+    /// `X_AVM-DE_HostFilter`, from the item of the host list with this
+    /// address: its internet access, whether it is blocked, its access
+    /// profile and its name. The other outputs, like the time used, have
+    /// the values written since, else their defaults. The error 714 if no
+    /// item has the address. `None` for other actions, and without a host
+    /// list.
+    fn host_filter(
+        &self,
+        id: &str,
+        scpd: &Scpd,
+        action: &Action,
+        arguments: &[(String, String)],
+    ) -> Option<Result<Vec<(String, String)>, Fault>> {
+        if !matches!(
+            action.name.as_str(),
+            "GetWANAccessByIP" | "GetHostEntryByIP"
+        ) {
+            return None;
+        }
+        let list = self.fixture.lists.get("devicehostlist")?;
+        let (_, wanted) = arguments
+            .iter()
+            .find(|(name, _)| name == "NewIPv4Address")?;
+        let Some(item) = list_item(list, "IPAddress", wanted) else {
+            return Some(Err(Fault::new(NO_SUCH_ENTRY)));
+        };
+        let outputs = outputs(action).map(|argument| {
+            let variable = &argument.related_state_variable;
+            let field = match variable.as_str() {
+                "WANAccess" => "X_AVM-DE_WANAccess",
+                "Disallow" => "X_AVM-DE_Disallow",
+                "FilterProfileID" => "X_AVM-DE_FilterProfileID",
+                other => other,
+            };
+            let value = self
+                .written
+                .get(&(id.to_owned(), variable.clone()))
+                .or_else(|| item.get(field))
+                .or_else(|| scpd.state_variable(variable)?.default_value.as_ref())
+                .cloned()
+                .unwrap_or_default();
+            (argument.name.clone(), value)
+        });
+        Some(Ok(outputs.collect()))
+    }
+}
+
+/// The fields of the first item of the XML list `xml` whose field `key` is
+/// `value`, by tag name.
+fn list_item(xml: &str, key: &str, value: &str) -> Option<HashMap<String, String>> {
+    let document = roxmltree::Document::parse(xml).ok()?;
+    document
+        .root_element()
+        .children()
+        .filter(roxmltree::Node::is_element)
+        .map(|item| {
+            item.children()
+                .filter(roxmltree::Node::is_element)
+                .map(|field| {
+                    let text = field.text().unwrap_or_default().trim().to_owned();
+                    (field.tag_name().name().to_owned(), text)
+                })
+                .collect::<HashMap<_, _>>()
+        })
+        .find(|fields| fields.get(key).is_some_and(|v| v == value))
 }
 
 /// A counter with the value `now`, or 0 if it is none, after adding

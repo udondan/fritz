@@ -123,7 +123,13 @@ enum Command {
         system: bool,
     },
     /// The hosts the device knows, or one host with all details.
+    ///
+    /// With `--access` also the internet access of the one host: allowed or
+    /// blocked, its access profile, and the online time and ticket time left
+    /// where the device reports them.
     Hosts(status::HostsArgs),
+    /// The access profiles of the parental controls: ID, name and type.
+    Profiles,
     /// Diagnoses a host end to end, or the device itself with `router`.
     ///
     /// For a host: whether the device knows it and sees it connected, its
@@ -671,6 +677,7 @@ async fn run(
         Command::Mcp { .. } => unreachable!("Command::Mcp must be handled before run()"),
         Command::Overview { system } => status::overview(&load()?, system, format, out).await,
         Command::Hosts(args) => status::hosts(&load()?, args, format, out).await,
+        Command::Profiles => status::profiles(&load()?, format, out).await,
         Command::Diagnose { target, ports } => {
             diagnose::run(&load()?, &target, ports, format, out).await
         }
