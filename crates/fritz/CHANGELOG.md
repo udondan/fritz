@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.8](https://github.com/udondan/fritz/compare/fritz-v0.2.7...fritz-v0.2.8) (2026-12-12)
+
+
+### Features
+
+* check for a new firmware version and refuse unsafe updates ([#242](https://github.com/udondan/fritz/issues/242)) ([8fedee7](https://github.com/udondan/fritz/commit/8fedee77510c29b5d46e438f2f856d31b63ed2ef))
+* install the firmware update the device offers ([#239](https://github.com/udondan/fritz/issues/239)) ([7b7239f](https://github.com/udondan/fritz/commit/7b7239fe1650fb89a5f10a53d0a94a3cda63fcfd))
+* one build that can change devices, fritz mcp --write and an audit entry for firmware checks ([#243](https://github.com/udondan/fritz/issues/243)) ([42dd4f6](https://github.com/udondan/fritz/commit/42dd4f64e4ddf0e929965f0bf4ceb7e9c634dc9e))
+
 ## [0.2.7](https://github.com/udondan/fritz/compare/fritz-v0.2.6...fritz-v0.2.7) (2026-12-07)
 
 ## [0.2.6](https://github.com/udondan/fritz/compare/fritz-v0.2.5...fritz-v0.2.6) (2026-12-07)

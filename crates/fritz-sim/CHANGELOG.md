@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.4](https://github.com/udondan/fritz/compare/fritz-sim-v0.2.3...fritz-sim-v0.2.4) (2026-12-12)
+
+
+### Features
+
+* check for a new firmware version and refuse unsafe updates ([#242](https://github.com/udondan/fritz/issues/242)) ([8fedee7](https://github.com/udondan/fritz/commit/8fedee77510c29b5d46e438f2f856d31b63ed2ef))
+* **fritz-sim:** add a fixture of the FRITZ!Box 7690 with FRITZ!OS 8.51 ([#249](https://github.com/udondan/fritz/issues/249)) ([b71d1ef](https://github.com/udondan/fritz/commit/b71d1efb2a1e9f3f4a8ac3778c917d8eb522fa41))
+* **fritz-sim:** update a fixture into the fixture of the new firmware ([#250](https://github.com/udondan/fritz/issues/250)) ([98aff49](https://github.com/udondan/fritz/commit/98aff4954092381324fa4a8f69aa783aabb6cf47))
+* install the firmware update the device offers ([#239](https://github.com/udondan/fritz/issues/239)) ([7b7239f](https://github.com/udondan/fritz/commit/7b7239fe1650fb89a5f10a53d0a94a3cda63fcfd))
+
+
+### Bug Fixes
+
+* end the update wait when the device presents a new certificate ([#241](https://github.com/udondan/fritz/issues/241)) ([b776da2](https://github.com/udondan/fritz/commit/b776da262b7ebed89e37f7c4915e0697257aba19))
+* **fritz-sim:** give the router in the mesh list of the FRITZ!Box 7690 fixture with FRITZ!OS 8.25 its own MAC address ([#251](https://github.com/udondan/fritz/issues/251)) ([198c2e9](https://github.com/udondan/fritz/commit/198c2e9971b595739736abf38acfcfe42a63226f))
+
 ## [0.2.3](https://github.com/udondan/fritz/compare/fritz-sim-v0.2.2...fritz-sim-v0.2.3) (2026-12-07)
 
 
