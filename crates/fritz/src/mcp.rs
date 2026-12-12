@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
+use fritz_core::access;
 use fritz_core::capabilities;
 use fritz_core::capture::short_id;
 use fritz_core::change::{self, Changer, Permit, Settings};
@@ -248,6 +249,11 @@ pub(crate) struct HostsQuery {
     offset: usize,
     /// Hosts to return, at most 200. Default 50.
     limit: Option<usize>,
+    /// Also the internet access of the one host: allowed or blocked, its
+    /// access profile, and the online time and ticket time left where the
+    /// device reports them. Only with `mac` or `ip`.
+    #[serde(default)]
+    access: bool,
 }
 
 /// The host and the ports of `fritz_diagnose`.
@@ -679,7 +685,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Lists the hosts the router knows: name, IP, MAC, interface, internet access, address source (DHCP or Static), whether the address is reserved permanently, whether active, and when it was last seen (UTC; null if the device forgot). Filters with `active` and `search`; pages with `offset` and `limit`, with `total` the number that match. With `mac` or `ip`, returns that one host with all details instead: lease, guest network and the mesh node it is connected to. To find out why a host cannot be reached use fritz_diagnose.",
+        description = "Lists the hosts the router knows: name, IP, MAC, interface, internet access, address source (DHCP or Static), whether the address is reserved permanently, whether active, and when it was last seen (UTC; null if the device forgot). Filters with `active` and `search`; pages with `offset` and `limit`, with `total` the number that match. With `mac` or `ip`, returns that one host with all details instead: lease, guest network and the mesh node it is connected to; with `access` also its internet access under the parental controls: allowed or blocked, its access profile, and the online time and ticket time left in seconds where the device reports them. To find out why a host cannot be reached use fritz_diagnose.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn fritz_hosts(&self, Parameters(query): Parameters<HostsQuery>) -> CallToolResult {
@@ -691,12 +697,29 @@ impl Server {
                     .await?
                     .filter(|d| !query.active || d.host.active)
                     .with_context(|| format!("no host has {lookup}"))?;
+                if query.access {
+                    host::add_access(&mut reader, &mut detail).await?;
+                }
                 add_addressing(&self.context, std::slice::from_mut(&mut detail.host)).await;
                 return Ok(serde_json::to_value(detail)?);
             }
             let mut hosts = status::hosts(&mut reader).await?;
             add_addressing(&self.context, &mut hosts.hosts).await;
             Ok(serde_json::to_value(page(hosts, &query))?)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Lists the access profiles of the parental controls: ID, name (none for the built-in profiles for guests and without restrictions) and type (Standard, Guest, Unrestricted or Personal). Fails if the device has none or the user may not read them. Which profile a host has, and whether it is blocked, tells fritz_hosts with `access`.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn fritz_profiles(&self) -> CallToolResult {
+        self.respond(async {
+            let mut reader = self.reader().await?;
+            access::profiles(&mut reader)
+                .await?
+                .context("the device has no access profiles, or the user may not read them")
         })
         .await
     }
@@ -1155,6 +1178,7 @@ fn lookup(query: &HostsQuery) -> anyhow::Result<Option<Lookup>> {
         (Some(_), Some(_)) => bail!("give mac or ip, not both"),
         (Some(mac), None) => Ok(Some(Lookup::mac(mac)?)),
         (None, Some(ip)) => Ok(Some(Lookup::ip(ip)?)),
+        (None, None) if query.access => bail!("access needs mac or ip"),
         (None, None) => Ok(None),
     }
 }

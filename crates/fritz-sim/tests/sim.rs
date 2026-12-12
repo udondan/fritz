@@ -252,6 +252,47 @@ async fn looks_up_hosts_in_the_recorded_entries() {
 }
 
 #[tokio::test]
+async fn answers_the_parental_controls_of_a_host_from_the_host_list() {
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fritzbox-7690/8.51");
+    let sim = Sim::start(Fixture::load(fixture).unwrap()).await.unwrap();
+    let client = sim.client().build().unwrap();
+    let description = client.description().await.unwrap();
+    let filter = description.service("X_AVM-DE_HostFilter1").unwrap();
+    let ip = |ip: &'static str| [("NewIPv4Address", ip)];
+
+    let access = client
+        .call(filter, "GetWANAccessByIP", &ip("192.0.2.16"))
+        .await
+        .unwrap();
+    assert_eq!(access.get("NewWANAccess"), Some("denied"));
+    assert_eq!(access.get("NewDisallow"), Some("1"));
+    let entry = client
+        .call(filter, "GetHostEntryByIP", &ip("192.0.2.10"))
+        .await
+        .unwrap();
+    assert_eq!(entry.get("NewHostName"), Some("device-10"));
+    assert_eq!(entry.get("NewFilterProfileID"), Some("filtprof7361"));
+    assert_eq!(entry.get("NewWANAccess"), Some("granted"));
+    assert_eq!(entry.get("NewTimeUsed"), Some("0"));
+    assert_eq!(entry.get("NewIsTimeShared"), Some("0"));
+    let error = client
+        .call(filter, "GetWANAccessByIP", &ip("192.0.2.250"))
+        .await
+        .unwrap_err();
+    assert_eq!(upnp_code(error), 714);
+
+    // A host list without profiles: the default of the profile.
+    let (_sim, client, description) = start().await;
+    let filter = description.service("X_AVM-DE_HostFilter1").unwrap();
+    let entry = client
+        .call(filter, "GetHostEntryByIP", &ip("192.0.2.29"))
+        .await
+        .unwrap();
+    assert_eq!(entry.get("NewWANAccess"), Some("denied"));
+    assert_eq!(entry.get("NewFilterProfileID"), Some(""));
+}
+
+#[tokio::test]
 async fn replays_recorded_faults() {
     let (_sim, client, description) = start().await;
     let wlan = description.service("WLANConfiguration1").unwrap();

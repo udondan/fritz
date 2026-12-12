@@ -229,10 +229,15 @@
   },
   {
     "name": "fritz_hosts",
-    "description": "Lists the hosts the router knows: name, IP, MAC, interface, internet access, address source (DHCP or Static), whether the address is reserved permanently, whether active, and when it was last seen (UTC; null if the device forgot). Filters with `active` and `search`; pages with `offset` and `limit`, with `total` the number that match. With `mac` or `ip`, returns that one host with all details instead: lease, guest network and the mesh node it is connected to. To find out why a host cannot be reached use fritz_diagnose.",
+    "description": "Lists the hosts the router knows: name, IP, MAC, interface, internet access, address source (DHCP or Static), whether the address is reserved permanently, whether active, and when it was last seen (UTC; null if the device forgot). Filters with `active` and `search`; pages with `offset` and `limit`, with `total` the number that match. With `mac` or `ip`, returns that one host with all details instead: lease, guest network and the mesh node it is connected to; with `access` also its internet access under the parental controls: allowed or blocked, its access profile, and the online time and ticket time left in seconds where the device reports them. To find out why a host cannot be reached use fritz_diagnose.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "access": {
+          "default": false,
+          "description": "Also the internet access of the one host: allowed or blocked, its\naccess profile, and the online time and ticket time left where the\ndevice reports them. Only with `mac` or `ip`.",
+          "type": "boolean"
+        },
         "active": {
           "default": false,
           "description": "Only hosts that are connected now.",
@@ -469,6 +474,18 @@
   {
     "name": "fritz_powerline",
     "description": "Lists the powerline adapters the device knows: name, model, MAC, whether active, whether an update is available, and the result of the last update. `supported` is false and the list empty on devices without powerline support. For repeaters and the other mesh devices use fritz_mesh.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "fritz_profiles",
+    "description": "Lists the access profiles of the parental controls: ID, name (none for the built-in profiles for guests and without restrictions) and type (Standard, Guest, Unrestricted or Personal). Fails if the device has none or the user may not read them. Which profile a host has, and whether it is blocked, tells fritz_hosts with `access`.",
     "inputSchema": {
       "properties": {},
       "type": "object"
