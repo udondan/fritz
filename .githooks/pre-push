@@ -42,11 +42,15 @@ else
 	fi
 	echo "measuring the coverage of the changes against $base on Linux" >&2
 	# The volumes keep the toolchain, cargo-llvm-cov and the build between
-	# runs. Four jobs keep the linker within the memory of the Docker VM.
+	# runs. Every working tree has its own build volume, named after its
+	# directory, so runs in two worktrees at once do not remove each other's
+	# test binaries. Four jobs keep the linker within the memory of the
+	# Docker VM.
+	tree=$(basename "$root" | tr -c 'A-Za-z0-9_.\n-' '-')
 	docker run --rm \
 		-v "$root:$root" -w "$root" \
 		-v fritz-coverage-cargo:/usr/local/cargo \
-		-v fritz-coverage-target:/coverage-target \
+		-v "fritz-coverage-target-$tree:/coverage-target" \
 		-e CARGO_TARGET_DIR=/coverage-target \
 		-e CARGO_BUILD_JOBS=4 \
 		rust:1 scripts/coverage-linux.sh
