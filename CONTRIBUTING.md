@@ -45,7 +45,9 @@ and a volume per working tree, `fritz-coverage-target-<directory>`, keeps its
 build, so checks in two worktrees at once do not get in each other's way.
 A build volume takes several GB: when you remove a worktree, remove its
 volume too, like `docker volume rm fritz-coverage-target-feat-x`; list them
-with `docker volume ls --filter name=fritz-coverage`. To measure
+with `docker volume ls --filter name=fritz-coverage`. The volume
+`fritz-coverage-target` of earlier versions is no longer used; remove it
+with `docker volume rm fritz-coverage-target`. To measure
 with the local toolchain and
 [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) instead, set
 `FRITZ_COVERAGE=native`.
