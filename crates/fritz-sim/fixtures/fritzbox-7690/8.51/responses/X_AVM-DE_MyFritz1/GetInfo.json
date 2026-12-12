@@ -1,0 +1,12 @@
+{
+  "out": {
+    "NewDeviceRegistered": "1",
+    "NewDynDNSName": "server-3.example.net",
+    "NewEmail": "user-1@example.com",
+    "NewEnabled": "1",
+    "NewPort": "11773",
+    "NewState": "dyndns_verified",
+    "NewSyncState": "no_syncing"
+  },
+  "status": "ok"
+}

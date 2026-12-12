@@ -1,0 +1,20 @@
+{
+  "out": {
+    "NewATUCCRCErrors": "0",
+    "NewATUCFECErrors": "32241",
+    "NewATUCHECErrors": "0",
+    "NewCRCErrors": "1",
+    "NewCellDelin": "0",
+    "NewErroredSecs": "1",
+    "NewFECErrors": "8804",
+    "NewHECErrors": "0",
+    "NewInitErrors": "0",
+    "NewInitTimeouts": "0",
+    "NewLinkRetrain": "0",
+    "NewLossOfFraming": "0",
+    "NewReceiveBlocks": "24069897",
+    "NewSeverelyErroredSecs": "0",
+    "NewTransmitBlocks": "5198442"
+  },
+  "status": "ok"
+}

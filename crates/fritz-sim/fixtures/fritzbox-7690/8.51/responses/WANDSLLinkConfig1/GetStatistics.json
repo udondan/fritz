@@ -1,0 +1,9 @@
+{
+  "out": {
+    "NewAAL5CRCErrors": "0",
+    "NewATMCRCErrors": "0",
+    "NewATMReceivedBlocks": "2021614772",
+    "NewATMTransmittedBlocks": "2939688859"
+  },
+  "status": "ok"
+}

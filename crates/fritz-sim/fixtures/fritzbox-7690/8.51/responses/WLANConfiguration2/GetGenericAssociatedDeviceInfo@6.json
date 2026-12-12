@@ -1,0 +1,11 @@
+{
+  "out": {
+    "NewAssociatedDeviceAuthState": "1",
+    "NewAssociatedDeviceIPAddress": "192.0.2.84",
+    "NewAssociatedDeviceMACAddress": "AA:BB:CC:00:00:B3",
+    "NewX_AVM-DE_ChannelWidth": "160",
+    "NewX_AVM-DE_SignalStrength": "87",
+    "NewX_AVM-DE_Speed": "1152"
+  },
+  "status": "ok"
+}

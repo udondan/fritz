@@ -39,6 +39,8 @@ Hosts X_AVM-DE_SetFriendlyNameByIP write
 Hosts X_AVM-DE_SetFriendlyNameByMAC write
 Hosts X_AVM-DE_SetHostNameByMACAddress write
 Hosts X_AVM-DE_SetPrioritizationByIP write
+Hosts X_AVM-DE_StartMeshConnectByIP critical: unknown kind of action X_AVM-DE_StartMeshConnectByIP
+Hosts X_AVM-DE_StartMeshConnectByMAC critical: unknown kind of action X_AVM-DE_StartMeshConnectByMAC
 Hosts X_AVM-DE_WakeOnLANByMACAddress critical: unknown kind of action X_AVM-DE_WakeOnLANByMACAddress
 LANConfigSecurity GetInfo read
 LANConfigSecurity SetConfigPassword critical: changes LANConfigSecurity
@@ -94,7 +96,10 @@ WANCommonInterfaceConfig GetTotalBytesSent read
 WANCommonInterfaceConfig GetTotalPacketsReceived read
 WANCommonInterfaceConfig GetTotalPacketsSent read
 WANCommonInterfaceConfig X_AVM-DE_GetActiveProvider read
+WANCommonInterfaceConfig X_AVM-DE_GetAddonInfos read
+WANCommonInterfaceConfig X_AVM-DE_GetFallbackProtectionInfo read
 WANCommonInterfaceConfig X_AVM-DE_GetOnlineMonitor read
+WANCommonInterfaceConfig X_AVM-DE_GetWANMacAddressList read
 WANCommonInterfaceConfig X_AVM-DE_SetWANAccessType critical: changes WANCommonInterfaceConfig
 WANDSLInterfaceConfig GetInfo read
 WANDSLInterfaceConfig GetStatisticsTotal read
@@ -193,7 +198,9 @@ X_AVM-DE_AppSetup GetAppRemoteInfo read
 X_AVM-DE_AppSetup GetBoxSenderId read
 X_AVM-DE_AppSetup GetConfig read
 X_AVM-DE_AppSetup GetInfo read
+X_AVM-DE_AppSetup ReceiveAllowAppAccessToken critical: changes X_AVM-DE_AppSetup
 X_AVM-DE_AppSetup RegisterApp critical: changes X_AVM-DE_AppSetup
+X_AVM-DE_AppSetup RequestMyFritzAccess critical: changes X_AVM-DE_AppSetup
 X_AVM-DE_AppSetup ResetEvent critical: changes X_AVM-DE_AppSetup
 X_AVM-DE_AppSetup SetAppMessageFilter critical: changes X_AVM-DE_AppSetup
 X_AVM-DE_AppSetup SetAppMessageReceiver critical: changes X_AVM-DE_AppSetup
