@@ -320,11 +320,12 @@ impl Device {
     }
 }
 
-/// The fields of the first item of the XML list `xml` whose field `key` is
-/// `value`, by tag name.
+/// The fields of the item of the XML list `xml` whose field `key` is
+/// `value`, by tag name: the first active one, else the first. An address
+/// belongs to the host that holds it now; inactive items keep old ones.
 fn list_item(xml: &str, key: &str, value: &str) -> Option<HashMap<String, String>> {
     let document = roxmltree::Document::parse(xml).ok()?;
-    document
+    let matching: Vec<_> = document
         .root_element()
         .children()
         .filter(roxmltree::Node::is_element)
@@ -337,7 +338,13 @@ fn list_item(xml: &str, key: &str, value: &str) -> Option<HashMap<String, String
                 })
                 .collect::<HashMap<_, _>>()
         })
-        .find(|fields| fields.get(key).is_some_and(|v| v == value))
+        .filter(|fields| fields.get(key).is_some_and(|v| v == value))
+        .collect();
+    let active = matching
+        .iter()
+        .position(|fields| fields.get("Active").is_some_and(|v| v == "1"))
+        .unwrap_or_default();
+    matching.into_iter().nth(active)
 }
 
 /// A counter with the value `now`, or 0 if it is none, after adding

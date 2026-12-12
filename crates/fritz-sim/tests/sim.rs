@@ -275,6 +275,13 @@ async fn answers_the_parental_controls_of_a_host_from_the_host_list() {
     assert_eq!(entry.get("NewWANAccess"), Some("granted"));
     assert_eq!(entry.get("NewTimeUsed"), Some("0"));
     assert_eq!(entry.get("NewIsTimeShared"), Some("0"));
+    // An inactive item keeps the address of the active one: the active
+    // host holds it.
+    let entry = client
+        .call(filter, "GetHostEntryByIP", &ip("192.0.2.57"))
+        .await
+        .unwrap();
+    assert_eq!(entry.get("NewHostName"), Some("device-138"));
     let error = client
         .call(filter, "GetWANAccessByIP", &ip("192.0.2.250"))
         .await
