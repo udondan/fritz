@@ -124,9 +124,11 @@ sent.
 `fritz fixture record` runs the changes of a scenario through the same
 checks, each planned and applied with the token of its plan and audited.
 Its reads only call actions of the class `read`, never personal or secret
-ones. The whole scenario is checked before the first request, so a refused
-step sends nothing, and the transcript is not written inside a git
-repository.
+ones, and leave out the event log. Step arguments and values are redacted
+in the progress, errors and transcript. The whole scenario is checked
+before the first action is called, so a refused step changes nothing (the
+check loads only the service descriptions), and the transcript is not
+written inside a git repository.
 
 `fritz reboot` restarts a device as the critical change `DeviceConfig:Reboot`,
 with the same checks, a token and the audit log. It sends the restart once

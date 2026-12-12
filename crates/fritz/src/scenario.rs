@@ -45,6 +45,11 @@ pub(crate) async fn record(
     let scenario = Scenario::load(&args.scenario)
         .with_context(|| format!("cannot load the scenario {}", args.scenario.display()))?;
     crate::check_outside_git(&args.out)?;
+    // Before a change runs, not after. The parent of `a.json` is empty,
+    // which needs nothing; `/` has none.
+    let dir = args.out.parent().unwrap_or(&args.out);
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("cannot create the directory {}", dir.display()))?;
     let mut changer = changer(context, args.state).await?;
     let total = scenario.steps.len();
     let version = env!("CARGO_PKG_VERSION");

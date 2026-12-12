@@ -1272,7 +1272,8 @@ is a change like any other: it needs `FRITZ_ALLOW_WRITE=1` (critical ones
 `FRITZ_ALLOW_CRITICAL=1` too) and a device on the allow list, it is planned
 and applied with the token of its plan, and it is audited. `wait` takes a
 duration like `500ms`, `5s` or `2m`, at most `1h`. The whole scenario is
-checked before the first request, so a refused step sends nothing.
+checked before the first action is called, so a refused step changes
+nothing; the check only loads the service descriptions.
 
 ```sh
 FRITZ_ALLOW_WRITE=1 fritz fixture record guest.toml --out ~/fritz-runs/box.json
@@ -1287,8 +1288,8 @@ the time it took. A change records the values read back, whether they match
 (`verified`) and the other values that changed along with it, like
 `GetInfo.NewStatus` with `Disabled -> Up`.
 
-`compare` stops at the first step that differs, or if the number of steps
-differs. Otherwise it compares the kind of outcome, the fault code, the
+`compare` reports other scenario names, and stops at the first step that
+is another step, or if the number of steps differs. Otherwise it compares the kind of outcome, the fault code, the
 names of the outputs and their values. Names in `ignore` of either
 transcript are compared by presence only. A step that took more than three
 times and more than a second longer, or another device, is a note, not a

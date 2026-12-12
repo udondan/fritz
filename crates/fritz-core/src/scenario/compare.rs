@@ -49,14 +49,19 @@ impl Comparison {
     }
 }
 
-/// Compares two transcripts: the same steps, and for each the same kind
+/// Compares two transcripts: the same scenario name, the same steps, and
+/// for each the same kind
 /// of outcome, the same fault code or error class, the same output names,
 /// and the same values except those of the outputs either transcript
-/// ignores. Stops at the first step that differs, or if the number of steps
-/// differs. Another device, or a step that took at least three times and
+/// ignores. Stops at the first step that is another step, or if the number
+/// of steps differs. Another device, or a step that took at least three times and
 /// one second longer, is a note.
 pub fn compare(a: &Transcript, b: &Transcript) -> Comparison {
     let mut comparison = Comparison::default();
+    if a.scenario != b.scenario {
+        let message = format!("scenario {:?} vs {:?}", a.scenario, b.scenario);
+        comparison.differ(None, message);
+    }
     if a.device != b.device {
         comparison.note(None, format!("device: {} vs {}", a.device, b.device));
     }
@@ -109,7 +114,7 @@ fn step(
         a.elapsed_ms.min(b.elapsed_ms),
         a.elapsed_ms.max(b.elapsed_ms),
     );
-    if slow > fast * SLOWER.0 && slow - fast > SLOWER.1 {
+    if slow > fast.saturating_mul(SLOWER.0) && slow - fast > SLOWER.1 {
         let message = format!(
             "{}: took {} ms vs {} ms",
             a.step, a.elapsed_ms, b.elapsed_ms

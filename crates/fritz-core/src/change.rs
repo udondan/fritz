@@ -467,8 +467,12 @@ impl Changer {
             })
             .collect();
         let verified = verify(&checked, arguments, &after);
-        let side_effects =
-            side_effects(&before, &again, &self.snapshot(&checked, arguments).await?);
+        let side_effects = side_effects(
+            &checked.service,
+            &before,
+            &again,
+            &self.snapshot(&checked, arguments).await?,
+        );
         // Logged as sending already, so a failed log loses nothing.
         let _ = self.log(Event::Applied, sent, None, verified);
         Ok(Outcome {
@@ -783,7 +787,12 @@ fn inputs<'a>(
 /// The values that differ between `before` and `after`, except those that
 /// already differ between `before` and `again`, read right after it, and
 /// those of getters that failed in any of them.
-fn side_effects(before: &Snapshot, again: &Snapshot, after: &Snapshot) -> Vec<SideEffect> {
+fn side_effects(
+    service: &Service,
+    before: &Snapshot,
+    again: &Snapshot,
+    after: &Snapshot,
+) -> Vec<SideEffect> {
     let snapshots = [before, again, after];
     let keys: BTreeSet<&(String, String)> =
         before.values.keys().chain(after.values.keys()).collect();
@@ -797,7 +806,7 @@ fn side_effects(before: &Snapshot, again: &Snapshot, after: &Snapshot) -> Vec<Si
             let (getter, argument) = key;
             let shown = |snapshot: &Snapshot| {
                 let value = snapshot.values.get(key)?;
-                Some(redact::value(argument, value))
+                Some(redact::output(service, argument, value))
             };
             SideEffect {
                 getter: getter.clone(),
@@ -1002,10 +1011,19 @@ mod tests {
             ("GetInfo", "NewKeep", "x"),
             ("GetInfo", "NewPassword", "secret"),
             ("GetInfo", "NewKey", "new"),
+            ("GetInfo", "NewUrl", "https://link/share?id=1"),
         ]);
         // A getter that fails afterwards changed nothing.
         after.failed.insert("GetStatus".to_owned());
-        let effects = side_effects(&before, &again, &after);
+        // The URL of a shared link opens it for anyone who has it.
+        let service = Service {
+            service_type: "urn:dslforum-org:service:X_AVM-DE_Filelinks:1".to_owned(),
+            service_id: "urn:X_AVM-DE_Filelinks-com:serviceId:X_AVM-DE_Filelinks1".to_owned(),
+            control_url: String::new(),
+            event_sub_url: None,
+            scpd_url: String::new(),
+        };
+        let effects = side_effects(&service, &before, &again, &after);
         let effect = |argument: &str, before: Option<&str>, after: Option<&str>| SideEffect {
             getter: "GetInfo".to_owned(),
             argument: argument.to_owned(),
@@ -1019,6 +1037,7 @@ mod tests {
                 effect("NewGone", Some("y"), None),
                 effect("NewKey", Some(redact::HIDDEN), Some(redact::HIDDEN)),
                 effect("NewPassword", None, Some(redact::HIDDEN)),
+                effect("NewUrl", None, Some(redact::HIDDEN)),
             ]
         );
     }

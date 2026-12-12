@@ -459,6 +459,37 @@ fn compares_ignored_values_by_presence() {
     a.ignore = vec!["NewUpTime".to_owned()];
     assert!(compare(&a, &b).equal);
     assert!(compare(&b, &a).equal);
+    // Present on one side only.
+    let c = transcript(vec![read(&[("GetInfo.NewUpTime", "8 -> 9")], 5)]);
+    assert_eq!(
+        messages(&compare(&a, &c).differences),
+        ["step 1: read WLANConfiguration3:GetInfo: NewUpTime only in the first"]
+    );
+}
+
+#[test]
+fn compares_scenario_names_and_huge_timings() {
+    let a = transcript(vec![read(&[], u64::MAX)]);
+    let mut b = transcript(vec![read(&[], 1)]);
+    b.scenario = "other".to_owned();
+    let comparison = compare(&a, &b);
+    assert_eq!(
+        messages(&comparison.differences),
+        ["scenario \"test\" vs \"other\""]
+    );
+    assert_eq!(comparison.notes.len(), 1);
+}
+
+#[tokio::test]
+async fn leaves_the_event_log_out_of_reads() {
+    let setup = Setup::new().await;
+    let transcript = setup
+        .record("name = \"info\"\n[[step]]\nread = \"DeviceInfo1:GetInfo\"\n")
+        .await
+        .unwrap();
+    let outputs = outputs(&transcript.steps[0]);
+    assert!(outputs.contains_key("NewModelName"), "{outputs:?}");
+    assert!(!outputs.contains_key("NewDeviceLog"), "{outputs:?}");
 }
 
 #[test]

@@ -348,11 +348,11 @@ impl Outcome {
             },
             generic::Error::Tr064(error) => Self::Error {
                 class: class(error),
-                message: error.to_string(),
+                message: redact::value("", &error.to_string()),
             },
             error => Self::Error {
                 class: "other".to_owned(),
-                message: error.to_string(),
+                message: redact::value("", &error.to_string()),
             },
         }
     }
@@ -593,8 +593,12 @@ async fn run(changer: &mut Changer, checked: &Checked) -> Result<Outcome, Error>
             arguments,
         } => Ok(
             match generic::call(changer.client(), service, action, arguments).await {
+                // Like the event log of `DeviceInfo:GetInfo`: personal.
                 Ok(outputs) => Outcome::Outputs {
-                    outputs: outputs.into_iter().collect(),
+                    outputs: outputs
+                        .into_iter()
+                        .filter(|(name, _)| !policy::is_personal_output(name))
+                        .collect(),
                 },
                 Err(error) => Outcome::failed(&error),
             },

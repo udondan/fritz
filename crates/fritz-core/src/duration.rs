@@ -21,7 +21,7 @@ pub fn parse(value: &str) -> Result<Duration, String> {
     let duration = match unit {
         "ms" => Duration::from_millis(number),
         "s" => Duration::from_secs(number),
-        "m" => Duration::from_mins(number),
+        "m" => Duration::from_secs(number.saturating_mul(60)),
         _ => return Err(format!("{value:?} has an unknown unit, use ms, s or m")),
     };
     if duration.is_zero() || duration > LONGEST {
@@ -38,6 +38,7 @@ mod tests {
     fn parses_durations() {
         assert_eq!(parse("10ms"), Ok(Duration::from_millis(10)));
         assert_eq!(parse("5s"), Ok(Duration::from_secs(5)));
+        assert!(parse("18446744073709551615m").is_err());
         assert_eq!(parse("7"), Ok(Duration::from_secs(7)));
         assert_eq!(parse("2m"), Ok(Duration::from_mins(2)));
         assert_eq!(parse("60m"), Ok(LONGEST));

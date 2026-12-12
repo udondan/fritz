@@ -4783,6 +4783,12 @@ read = "WLANConfiguration3:GetInfo"
         let error = failure(&fritz(&args));
         assert!(error.contains("inside the git repository"), "{error}");
 
+        // Below a file: no directory can be created there.
+        let nowhere = format!("{scenario}/transcript.json");
+        let args = ["fixture", "record", &scenario, "--out", &nowhere];
+        let error = failure(&fritz(&args));
+        assert!(error.contains("cannot create the directory"), "{error}");
+
         let args = ["fixture", "compare", &out, &out];
         let error = failure(&fritz(&args));
         assert!(error.contains("cannot load"), "{error}");
