@@ -24,6 +24,9 @@ Unofficial, not affiliated with FRITZ! GmbH.
 - Injects UPnP errors (like 866, 867 or 868 for the second factor), delays,
   discarded writes, side effects of writes and a locked login, and records
   every request
+- Plays a reboot or a firmware update: the device restarts, can come back
+  with a new certificate, and after an update as another bundled fixture,
+  like `fritzbox-7690/8.25` that comes back as `fritzbox-7690/8.51`
 
 ## Fixtures
 

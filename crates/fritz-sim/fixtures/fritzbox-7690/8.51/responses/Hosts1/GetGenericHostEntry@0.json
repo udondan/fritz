@@ -6,7 +6,7 @@
     "NewIPAddress": "192.0.2.1",
     "NewInterfaceType": "802.11",
     "NewLeaseTimeRemaining": "0",
-    "NewMACAddress": "AA:BB:CC:00:00:01"
+    "NewMACAddress": "AA:BB:CC:00:00:A1"
   },
   "status": "ok"
 }

@@ -5,7 +5,7 @@
 <Item>
 <Index>1</Index>
 <IPAddress>192.0.2.1</IPAddress>
-<MACAddress>AA:BB:CC:00:00:01</MACAddress>
+<MACAddress>AA:BB:CC:00:00:A1</MACAddress>
 <Active>1</Active>
 <HostName>device-1</HostName>
 <InterfaceType>802.11</InterfaceType>
@@ -14,7 +14,7 @@
 <X_AVM-DE_UpdateAvailable>0</X_AVM-DE_UpdateAvailable>
 <X_AVM-DE_UpdateSuccessful>unknown</X_AVM-DE_UpdateSuccessful>
 <X_AVM-DE_InfoURL />
-<X_AVM-DE_MACAddressList>AA:BB:CC:00:00:01</X_AVM-DE_MACAddressList>
+<X_AVM-DE_MACAddressList>AA:BB:CC:00:00:A1</X_AVM-DE_MACAddressList>
 <X_AVM-DE_Model />
 <X_AVM-DE_URL />
 <X_AVM-DE_URLParameters />
@@ -4625,7 +4625,7 @@
 <Item>
 <Index>131</Index>
 <IPAddress>192.0.2.71</IPAddress>
-<MACAddress>AA:BB:CC:00:00:A1</MACAddress>
+<MACAddress>AA:BB:CC:00:00:01</MACAddress>
 <Active>1</Active>
 <HostName>device-130</HostName>
 <InterfaceType />
@@ -4634,7 +4634,7 @@
 <X_AVM-DE_UpdateAvailable>0</X_AVM-DE_UpdateAvailable>
 <X_AVM-DE_UpdateSuccessful>unknown</X_AVM-DE_UpdateSuccessful>
 <X_AVM-DE_InfoURL />
-<X_AVM-DE_MACAddressList>AA:BB:CC:00:00:A1,AA:BB:CC:00:00:A2,AA:BB:CC:00:00:A3,AA:BB:CC:00:00:A4,AA:BB:CC:00:00:A5</X_AVM-DE_MACAddressList>
+<X_AVM-DE_MACAddressList>AA:BB:CC:00:00:01,AA:BB:CC:00:00:A2,AA:BB:CC:00:00:A3,AA:BB:CC:00:00:A4,AA:BB:CC:00:00:A5</X_AVM-DE_MACAddressList>
 <X_AVM-DE_Model />
 <X_AVM-DE_URL>https://url-7.example.net/</X_AVM-DE_URL>
 <X_AVM-DE_URLParameters />
