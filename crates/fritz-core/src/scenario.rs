@@ -593,11 +593,20 @@ async fn run(changer: &mut Changer, checked: &Checked) -> Result<Outcome, Error>
             arguments,
         } => Ok(
             match generic::call(changer.client(), service, action, arguments).await {
-                // Like the event log of `DeviceInfo:GetInfo`: personal.
+                // Like the event log of `DeviceInfo:GetInfo`: personal. The
+                // serial number identifies the device and is hidden.
                 Ok(outputs) => Outcome::Outputs {
                     outputs: outputs
                         .into_iter()
                         .filter(|(name, _)| !policy::is_personal_output(name))
+                        .map(|(name, value)| {
+                            let value = if name == "NewSerialNumber" {
+                                redact::HIDDEN.to_owned()
+                            } else {
+                                value
+                            };
+                            (name, value)
+                        })
                         .collect(),
                 },
                 Err(error) => Outcome::failed(&error),

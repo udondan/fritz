@@ -114,7 +114,7 @@ async fn records_reads_changes_and_waits() {
     assert_eq!(transcript.fritz, "1.2.3");
     assert!(transcript.started > 0);
     assert_eq!(transcript.device.model.as_deref(), Some("FRITZ!Box 7690"));
-    assert!(transcript.device.firmware.is_some());
+    assert_eq!(transcript.device.firmware.as_deref(), Some("285.08.25"));
     assert_eq!(
         progress,
         [
@@ -495,6 +495,10 @@ async fn leaves_the_event_log_out_of_reads() {
     let outputs = outputs(&transcript.steps[0]);
     assert!(outputs.contains_key("NewModelName"), "{outputs:?}");
     assert!(!outputs.contains_key("NewDeviceLog"), "{outputs:?}");
+    assert_eq!(
+        outputs.get("NewSerialNumber").map(String::as_str),
+        Some(fritz_core::redact::HIDDEN)
+    );
 }
 
 #[test]
