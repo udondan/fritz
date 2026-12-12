@@ -332,7 +332,7 @@ impl Changer {
     }
 
     /// The client of the device, for reads along with the changes.
-    pub fn client(&self) -> &Client {
+    pub(crate) fn client(&self) -> &Client {
         &self.client
     }
 

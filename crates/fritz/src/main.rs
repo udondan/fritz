@@ -485,7 +485,7 @@ enum FixtureCommand {
     /// Run a scenario of reads, changes and waits against the device, and
     /// write what it answers to a transcript.
     ///
-    /// The whole scenario is checked before the first action is called.
+    /// The whole scenario is checked before the first step runs.
     /// Reads only call actions that read. Changes are planned and applied
     /// like with `fritz change`: they need `FRITZ_ALLOW_WRITE=1`, critical
     /// ones `FRITZ_ALLOW_CRITICAL=1` too, and the device on the allow list.

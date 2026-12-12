@@ -25,7 +25,7 @@
 //! the action, `arguments` gives the inputs as strings, and `wait` takes a
 //! [duration](crate::duration::parse) like `500ms`, `5s` or `2m`.
 //!
-//! The whole scenario is checked before the first action is called: every
+//! The whole scenario is checked before the first step runs: every
 //! service and action, that reads only call actions the [policy] classifies
 //! as [reads](Class::Read), not personal or secret ones, and that changes
 //! pass every check of a [`Changer`]: the permit of the environment, the
@@ -340,11 +340,11 @@ impl Outcome {
         match error {
             generic::Error::Fault { fault, description } => Self::Fault {
                 code: fault.code(),
-                description: description.clone(),
+                description: redact::value("", description),
             },
             generic::Error::Tr064(tr064::Error::Upnp { code, description }) => Self::Fault {
                 code: *code,
-                description: description.clone(),
+                description: redact::value("", description),
             },
             generic::Error::Tr064(error) => Self::Error {
                 class: class(error),

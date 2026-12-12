@@ -257,7 +257,12 @@ async fn refuses_unknown_services_actions_and_arguments() {
         let (number, error, calls) = refused(&text, WRITE).await;
         assert_eq!(number, 1);
         assert!(error.to_string().contains(expected), "{error}");
-        assert!(!calls.iter().any(|c| c != "GetInfo"), "{calls:?}");
+        // Only a change reads the identity of the device for the check.
+        if step.starts_with("read") {
+            assert!(calls.is_empty(), "{calls:?}");
+        } else {
+            assert!(!calls.iter().any(|c| c != "GetInfo"), "{calls:?}");
+        }
     }
 }
 

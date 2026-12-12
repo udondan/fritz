@@ -1272,8 +1272,9 @@ is a change like any other: it needs `FRITZ_ALLOW_WRITE=1` (critical ones
 `FRITZ_ALLOW_CRITICAL=1` too) and a device on the allow list, it is planned
 and applied with the token of its plan, and it is audited. `wait` takes a
 duration like `500ms`, `5s` or `2m`, at most `1h`. The whole scenario is
-checked before the first action is called, so a refused step changes
-nothing; the check only loads the service descriptions.
+checked before the first step runs, so a refused step changes
+nothing; the check only loads the service descriptions and, for a
+`change`, reads the identity of the device for the allow list.
 
 ```sh
 FRITZ_ALLOW_WRITE=1 fritz fixture record guest.toml --out ~/fritz-runs/box.json

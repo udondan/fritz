@@ -126,8 +126,9 @@ checks, each planned and applied with the token of its plan and audited.
 Its reads only call actions of the class `read`, never personal or secret
 ones, and leave out the event log. Step arguments and values are redacted
 in the progress, errors and transcript. The whole scenario is checked
-before the first action is called, so a refused step changes nothing (the
-check loads only the service descriptions), and the transcript is not
+before the first step runs, so a refused step changes nothing (the
+check loads only the service descriptions and, for a change, reads the
+identity of the device for the allow list), and the transcript is not
 written inside a git repository.
 
 `fritz reboot` restarts a device as the critical change `DeviceConfig:Reboot`,
