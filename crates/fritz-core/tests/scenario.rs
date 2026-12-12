@@ -578,5 +578,18 @@ arguments = { NewWEPKey0 = "", NewWEPKey1 = "", NewWEPKey2 = "", NewWEPKey3 = ""
     let stored = serde_json::to_string(&transcript).unwrap();
     assert!(!stored.contains("secret-passphrase"), "{stored}");
     // The device got the real value.
-    assert!(setup.calls().contains(&"SetSecurityKeys".to_owned()));
+    let sent = setup
+        .sim
+        .requests()
+        .into_iter()
+        .find(|r| r.action.as_deref() == Some("SetSecurityKeys"))
+        .unwrap();
+    assert!(
+        sent.arguments.contains(&(
+            "NewKeyPassphrase".to_owned(),
+            "secret-passphrase".to_owned()
+        )),
+        "{:?}",
+        sent.arguments
+    );
 }

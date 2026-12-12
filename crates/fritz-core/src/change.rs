@@ -516,10 +516,7 @@ impl Changer {
         let service = short_id(&checked.service).to_owned();
         let sent = subject(&service, change.action, arguments);
         self.log(Event::Sending, sent, None, None)?;
-        let inputs: Vec<(&str, &str)> = arguments
-            .iter()
-            .map(|(n, v)| (n.as_str(), v.as_str()))
-            .collect();
+        let inputs = generic::in_order(&checked.action, arguments);
         match self
             .client
             .call(&checked.service, &checked.action.name, &inputs)
