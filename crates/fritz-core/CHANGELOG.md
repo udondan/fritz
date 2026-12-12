@@ -6,7 +6,7 @@
 ### Features
 
 * check for a new firmware version and refuse unsafe updates ([#242](https://github.com/udondan/fritz/issues/242)) ([8fedee7](https://github.com/udondan/fritz/commit/8fedee77510c29b5d46e438f2f856d31b63ed2ef))
-* **fritz-core:** capture the WLAN client list and anonymize the lists of FRITZ!OS 8.51 ([#244](https://github.com/udondan/fritz/issues/244)) ([cac4d21](https://github.com/udondan/fritz/commit/cac4d21b7ad2afa5f28024b7f934a76e516585fb))
+* capture the WLAN client list and anonymize the lists of FRITZ!OS 8.51 ([#244](https://github.com/udondan/fritz/issues/244)) ([cac4d21](https://github.com/udondan/fritz/commit/cac4d21b7ad2afa5f28024b7f934a76e516585fb))
 * install the firmware update the device offers ([#239](https://github.com/udondan/fritz/issues/239)) ([7b7239f](https://github.com/udondan/fritz/commit/7b7239fe1650fb89a5f10a53d0a94a3cda63fcfd))
 * one build that can change devices, fritz mcp --write and an audit entry for firmware checks ([#243](https://github.com/udondan/fritz/issues/243)) ([42dd4f6](https://github.com/udondan/fritz/commit/42dd4f64e4ddf0e929965f0bf4ceb7e9c634dc9e))
 
