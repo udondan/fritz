@@ -119,11 +119,12 @@ pub fn parse_profiles(xml: &str) -> Result<Vec<Profile>, Error> {
 }
 
 /// Reads the internet access of `host`: from its item in the host list,
-/// found by MAC address or else by IP address, and from the parental
-/// controls for its IPv4 address, which also tell the online time. Values
-/// the host list has win, since an inactive host can keep an address the
-/// device has given to another host since. The profile is named from the
-/// list of profiles.
+/// found by MAC address, or by IP address for a host without one, and,
+/// while the host is active, from the parental controls for its IPv4
+/// address, which also tell the online time. An inactive host can keep an
+/// address the device has given to another host since, so the parental
+/// controls are not asked for it, and values the host list has win. The
+/// profile is named from the list of profiles.
 ///
 /// # Errors
 ///
@@ -133,7 +134,7 @@ pub async fn access(reader: &mut Reader, host: &Host) -> Result<Access, Error> {
     let ip = host
         .ip
         .as_deref()
-        .filter(|ip| ip.parse::<Ipv4Addr>().is_ok());
+        .filter(|ip| host.active && ip.parse::<Ipv4Addr>().is_ok());
     let (entry, wan) = match ip {
         Some(ip) => {
             let input = [("NewIPv4Address", ip)];
@@ -177,8 +178,9 @@ pub async fn access(reader: &mut Reader, host: &Host) -> Result<Access, Error> {
     })
 }
 
-/// The item of `host` in the host list, by MAC address or else by IP
-/// address. `None` if the device has no host list or the list not the host.
+/// The item of `host` in the host list, by MAC address, or by IP address
+/// for a host without one. `None` if the device has no host list or the
+/// list not the host.
 async fn listed(reader: &mut Reader, host: &Host) -> Result<Option<Item>, Error> {
     let xml = reader
         .document(
@@ -193,10 +195,11 @@ async fn listed(reader: &mut Reader, host: &Host) -> Result<Option<Item>, Error>
     let by_mac =
         |item: &Item| mac.is_some() && item.text("MACAddress").map(|m| normal_mac(&m)) == mac;
     let by_ip = |item: &Item| host.ip.is_some() && item.text("IPAddress") == host.ip;
-    let found = items
-        .iter()
-        .find(|i| by_mac(i))
-        .or_else(|| items.iter().find(|i| by_ip(i)));
+    let found = if mac.is_some() {
+        items.iter().find(|i| by_mac(i))
+    } else {
+        items.iter().find(|i| by_ip(i))
+    };
     Ok(found.cloned())
 }
 

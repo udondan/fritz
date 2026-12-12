@@ -69,17 +69,30 @@ async fn reads_the_access_of_a_blocked_host() {
             ..Access::default()
         })
     );
-    // Only getters were called.
+    // Only getters were called, and the host is inactive: its address may
+    // belong to another host by now, so the parental controls are not asked.
     let actions: Vec<String> = sim
         .requests()
         .into_iter()
         .filter_map(|r| r.action)
         .collect();
     assert!(actions.iter().all(|a| a.contains("Get")), "{actions:?}");
-    assert!(
-        actions.iter().any(|a| a.ends_with("GetHostEntryByIP")),
-        "{actions:?}"
-    );
+    assert!(!actions.iter().any(|a| a.ends_with("ByIP")), "{actions:?}");
+}
+
+#[tokio::test]
+async fn finds_a_host_with_a_mac_address_only_by_it() {
+    let sim = sim().await;
+    let mut reader = reader(&sim).await;
+    // The address of a listed host, but a MAC address the list does not
+    // have: the item of the other host is not taken.
+    let host = Host {
+        ip: Some("192.0.2.57".to_owned()),
+        mac: Some("AA:BB:CC:00:FF:FF".to_owned()),
+        ..Host::default()
+    };
+    let access = access::access(&mut reader, &host).await.unwrap();
+    assert_eq!(access, Access::default());
 }
 
 #[tokio::test]
@@ -111,6 +124,7 @@ async fn reads_the_online_time_of_a_host() {
     sim.inject(Injection::fault("Hosts1", "X_AVM-DE_GetHostListPath", 606));
     let host = Host {
         ip: Some("192.0.2.10".to_owned()),
+        active: true,
         ..Host::default()
     };
     let access = access::access(&mut reader, &host).await.unwrap();
