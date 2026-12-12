@@ -5,7 +5,7 @@
 # time.
 ARG BINARY=source
 
-FROM rust:1.100-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS source
+FROM rust:1.100-alpine@sha256:32a83df904469aab3f407865ed2339ca88d1b86933d5f467c53c0624d9a965d8 AS source
 
 # aws-lc-rs needs a C compiler and the musl headers.
 RUN apk add --no-cache musl-dev
