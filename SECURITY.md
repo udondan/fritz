@@ -35,8 +35,9 @@ default.
   other keys at once. The code goes only to a terminal or to a file only the
   user can read (mode `0600`); the password is shown only with
   `--show-password`, on a terminal. The action stays `secret` everywhere
-  else: `fritz tr064 call`, the capture and the MCP server, which has no tool
-  for it, refuse it.
+  else: `fritz tr064 call`, the capture, the scenarios of
+  `fritz fixture record` and the MCP server, which has no tool for it,
+  refuse it.
 - Passwords, keys, session IDs and similar values are redacted from every
   output, error and log line.
 - The debug log (`-v`, `FRITZ_LOG`) goes to stderr and, with
@@ -119,6 +120,13 @@ these hold:
 
 After a change, the values are read back and compared to the ones that were
 sent.
+
+`fritz fixture record` runs the changes of a scenario through the same
+checks, each planned and applied with the token of its plan and audited.
+Its reads only call actions of the class `read`, never personal or secret
+ones. The whole scenario is checked before the first request, so a refused
+step sends nothing, and the transcript is not written inside a git
+repository.
 
 `fritz reboot` restarts a device as the critical change `DeviceConfig:Reboot`,
 with the same checks, a token and the audit log. It sends the restart once

@@ -52,6 +52,7 @@ status and settings of a FRITZ!Box router.
 - [MCP server](#mcp-server)
   - [Docker](#docker)
 - [Changes](#changes)
+  - [Record and compare scenarios](#record-and-compare-scenarios)
 - [Crates](#crates)
 - [Security](#security)
 - [Contributing](#contributing)
@@ -1238,6 +1239,65 @@ the update; `fritz_firmware` shows later whether it runs the new version.
 
 Changes are only made to devices on the allow list, and never to those on the
 deny list. See [SECURITY.md](https://github.com/udondan/fritz/blob/main/SECURITY.md#changes) for all checks.
+
+### Record and compare scenarios
+
+`fritz fixture record` runs a scenario of reads, changes and waits against
+a device and writes what each step returned into a transcript.
+`fritz fixture compare` shows every difference between two transcripts of
+the same scenario, like one of a real device and one of `fritz-sim`. This is
+how the simulator is aligned with real devices. A scenario is a TOML file:
+
+```toml
+name = "guest network on"
+# Outputs whose values change on their own: compared by presence only.
+ignore = ["NewUpTime"]
+
+[[step]]
+read = "WLANConfiguration3:GetInfo"
+
+[[step]]
+change = "WLANConfiguration3:SetEnable"
+arguments = { NewEnable = "1" }
+
+[[step]]
+wait = "5s"
+
+[[step]]
+read = "WLANConfiguration3:GetInfo"
+```
+
+`read` only calls actions that read, never personal or secret ones. `change`
+is a change like any other: it needs `FRITZ_ALLOW_WRITE=1` (critical ones
+`FRITZ_ALLOW_CRITICAL=1` too) and a device on the allow list, it is planned
+and applied with the token of its plan, and it is audited. `wait` takes a
+duration like `500ms`, `5s` or `2m`, at most `1h`. The whole scenario is
+checked before the first request, so a refused step sends nothing.
+
+```sh
+FRITZ_ALLOW_WRITE=1 fritz fixture record guest.toml --out ~/fritz-runs/box.json
+FRITZ_ALLOW_WRITE=1 fritz --profile sim fixture record guest.toml --out ~/fritz-runs/sim.json
+fritz fixture compare ~/fritz-runs/box.json ~/fritz-runs/sim.json
+```
+
+A transcript holds the model and firmware of the device, the start time,
+the version of `fritz` and, per step, the outputs, the UPnP fault or the
+kind of error (`connect`, `timeout`, `http`, `auth`, `tls` or `other`) and
+the time it took. A change records the values read back, whether they match
+(`verified`) and the other values that changed along with it, like
+`GetInfo.NewStatus` with `Disabled -> Up`.
+
+`compare` stops at the first step that differs, or if the number of steps
+differs. Otherwise it compares the kind of outcome, the fault code, the
+names of the outputs and their values. Names in `ignore` of either
+transcript are compared by presence only. A step that took more than three
+times and more than a second longer, or another device, is a note, not a
+difference. The exit code is 0 when there is no difference and 1 otherwise;
+`--output json` prints the differences and notes as JSON.
+
+Values from the device are redacted as everywhere else, but a transcript of
+a real device can still be personal. `record` refuses to write it inside a
+git repository; keep it outside, like raw captures.
 
 ## Crates
 

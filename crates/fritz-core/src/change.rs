@@ -331,6 +331,29 @@ impl Changer {
         Ok(identity)
     }
 
+    /// The client of the device, for reads along with the changes.
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
+    /// Checks a change like [`plan`](Self::plan) does, without planning it:
+    /// the class of the action, the permit, the arguments and the device.
+    /// Logs it as refused if it does not pass.
+    ///
+    /// # Errors
+    ///
+    /// The errors of the checks.
+    pub async fn validate(
+        &mut self,
+        reference: &str,
+        name: &str,
+        arguments: &[(String, String)],
+    ) -> Result<(), Error> {
+        self.checked(subject(reference, name, arguments))
+            .await
+            .map(drop)
+    }
+
     /// Plans a change: checks it, reads the current values of its inputs
     /// and issues a token for it.
     ///

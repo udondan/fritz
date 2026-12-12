@@ -23,6 +23,7 @@ mod output;
 mod personal;
 mod qr;
 mod reboot;
+mod scenario;
 mod settings;
 mod status;
 mod system;
@@ -305,7 +306,9 @@ enum Command {
     },
     /// Record the answers of read-only actions as test fixtures.
     Capture(CaptureArgs),
-    /// Turn raw captures into fixtures, and check fixtures for personal data.
+    /// Turn raw captures into fixtures, check fixtures for personal data,
+    /// and record and compare runs of a scenario to align `fritz-sim` with a
+    /// real device.
     #[command(subcommand)]
     Fixture(FixtureCommand),
     /// The version, commit, build date and target of this build.
@@ -479,6 +482,19 @@ enum FixtureCommand {
         #[command(flatten)]
         private: PrivateArgs,
     },
+    /// Run a scenario of reads, changes and waits against the device, and
+    /// write what it answers to a transcript.
+    ///
+    /// The whole scenario is checked before the first action is called.
+    /// Reads only call actions that read. Changes are planned and applied
+    /// like with `fritz change`: they need `FRITZ_ALLOW_WRITE=1`, critical
+    /// ones `FRITZ_ALLOW_CRITICAL=1` too, and the device on the allow list.
+    /// Run the same scenario against `fritz-sim` with the fixture of the
+    /// device, and compare the transcripts.
+    Record(scenario::RecordArgs),
+    /// Compare two transcripts of the same scenario step by step, and print
+    /// every difference. Exits with 0 if they are equal, else with 1.
+    Compare(scenario::CompareArgs),
 }
 
 #[derive(Debug, Args)]
@@ -754,7 +770,7 @@ async fn run(
         Command::Change(args) => change::run(&load()?, args, format, out).await,
         Command::Reboot(args) => reboot::run(&load()?, args, format, out, &mut io::stderr()).await,
         Command::Capture(args) => capture(&load()?, args).await,
-        Command::Fixture(command) => fixture(&command),
+        Command::Fixture(command) => fixture(command, format, load, out).await,
         Command::Version { check } => {
             if version::run(check, format, out).await? {
                 out.flush()?;
@@ -808,10 +824,15 @@ async fn tr64(
     }
 }
 
-fn fixture(command: &FixtureCommand) -> anyhow::Result<()> {
+async fn fixture(
+    command: FixtureCommand,
+    format: Format,
+    load: impl FnOnce() -> anyhow::Result<Context>,
+    out: &mut impl io::Write,
+) -> anyhow::Result<()> {
     match command {
         FixtureCommand::Anonymize { raw, out, private } => {
-            match anonymize::anonymize(raw, out, &private.load()?) {
+            match anonymize::anonymize(&raw, &out, &private.load()?) {
                 Ok(count) => {
                     println!("anonymized {count} files into {}", out.display());
                     Ok(())
@@ -824,7 +845,7 @@ fn fixture(command: &FixtureCommand) -> anyhow::Result<()> {
             }
         }
         FixtureCommand::Check { dir, private } => {
-            let findings = anonymize::check(dir, &private.load()?)?;
+            let findings = anonymize::check(&dir, &private.load()?)?;
             report(&findings);
             if !findings.is_empty() {
                 bail!(
@@ -834,6 +855,16 @@ fn fixture(command: &FixtureCommand) -> anyhow::Result<()> {
                 );
             }
             println!("no personal values found in {}", dir.display());
+            Ok(())
+        }
+        FixtureCommand::Record(args) => {
+            scenario::record(&load()?, args, out, &mut io::stderr()).await
+        }
+        FixtureCommand::Compare(args) => {
+            if !scenario::compare(&args, format, out)? {
+                out.flush()?;
+                std::process::exit(1);
+            }
             Ok(())
         }
     }
