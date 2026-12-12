@@ -1,0 +1,24 @@
+{
+  "out": {
+    "NewAssociatedDeviceMACAddress": "AA:BB:CC:00:00:1C",
+    "NewBSSID": "AA:BB:CC:00:00:A5",
+    "NewBeaconType": "11i",
+    "NewChannel": "48",
+    "NewSSID": "wlan-1",
+    "NewStandard": "ax",
+    "NewX_AVM-DE_APMLDMACAddress": "AA:BB:CC:00:00:A3",
+    "NewX_AVM-DE_AutoChannelEnabled": "0",
+    "NewX_AVM-DE_ChannelWidth": "160",
+    "NewX_AVM-DE_FrequencyBand": "5000",
+    "NewX_AVM-DE_MLDMACAddress": "00:00:00:00:00:00",
+    "NewX_AVM-DE_MLOList": "",
+    "NewX_AVM-DE_MLOModes": "NO_MLO_CONNECTION",
+    "NewX_AVM-DE_MLOPossible": "0",
+    "NewX_AVM-DE_SignalStrength": "91",
+    "NewX_AVM-DE_Speed": "1921",
+    "NewX_AVM-DE_SpeedMax": "2402",
+    "NewX_AVM-DE_SpeedRX": "1921",
+    "NewX_AVM-DE_SpeedRXMax": "2402"
+  },
+  "status": "ok"
+}

@@ -1,0 +1,11 @@
+{
+  "out": {
+    "NewX_AVM-DE_AutoUpdateMode": "all",
+    "NewX_AVM-DE_CurrentFwVersion": "285.08.51",
+    "NewX_AVM-DE_LastFwVersion": "285.08.25,134025",
+    "NewX_AVM-DE_LastInfoUrl": "http://download.avm.de/fritzbox/fritzbox-7690/deutschland/fritz.os/info_de.txt",
+    "NewX_AVM-DE_UpdateSuccessful": "succeeded",
+    "NewX_AVM-DE_UpdateTime": "2026-12-11T12:52:33+01:00"
+  },
+  "status": "ok"
+}

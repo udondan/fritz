@@ -1,0 +1,14 @@
+{
+  "extends": ["github>udondan/renovate-config"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Pin of the release-please-dedupe-changelog checkout in the Release Please workflow",
+      "managerFilePatterns": ["/^\\.github/workflows/release-please\\.yml$/"],
+      "matchStrings": [
+        "repository: (?<depName>udondan/release-please-dedupe-changelog)\\s+ref: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v\\S+)"
+      ],
+      "datasourceTemplate": "github-tags"
+    }
+  ]
+}

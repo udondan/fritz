@@ -1,0 +1,7 @@
+{
+  "out": {
+    "NewConnectionType": "IP_Routed",
+    "NewPossibleConnectionTypes": "Unconfigured,IP_Routed,DHCP_Spoofed,PPPoE_Bridged,PPTP_Relay,L2TP_Relay,PPPoE_Relay"
+  },
+  "status": "ok"
+}

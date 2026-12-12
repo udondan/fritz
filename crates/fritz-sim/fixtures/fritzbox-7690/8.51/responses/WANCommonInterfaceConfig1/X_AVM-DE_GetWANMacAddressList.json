@@ -1,0 +1,6 @@
+{
+  "out": {
+    "NewX_AVM-DE_WANMacAddressList": "<List><Item><Type>internet</Type><MACAddress>AA:BB:CC:00:00:CA</MACAddress></Item><Item><Type>internet</Type><MACAddress>AA:BB:CC:00:00:CB</MACAddress></Item><Item><Type>internet</Type><MACAddress>AA:BB:CC:00:00:CC</MACAddress></Item><Item><Type>internet</Type><MACAddress>AA:BB:CC:00:00:A2</MACAddress></Item><Item><Type>internet</Type><MACAddress>AA:BB:CC:00:00:01</MACAddress></Item><Item><Type>voip</Type><MACAddress>AA:BB:CC:00:00:CD</MACAddress></Item></List>\n"
+  },
+  "status": "ok"
+}

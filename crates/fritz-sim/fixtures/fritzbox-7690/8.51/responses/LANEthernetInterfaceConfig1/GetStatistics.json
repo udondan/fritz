@@ -1,0 +1,9 @@
+{
+  "out": {
+    "NewBytesReceived": "28755076097",
+    "NewBytesSent": "36012960178",
+    "NewPacketsReceived": "27205195",
+    "NewPacketsSent": "36729315"
+  },
+  "status": "ok"
+}
