@@ -7,7 +7,7 @@
       "device_model": "FRITZ!Box 7690",
       "device_manufacturer": "AVM",
       "device_firmware_version": "285.08.25",
-      "device_mac_address": "AA:BB:CC:00:00:50",
+      "device_mac_address": "AA:BB:CC:00:00:01",
       "is_meshed": true,
       "mesh_role": "master",
       "meshd_version": "3.11",
@@ -16,7 +16,7 @@
           "uid": "ni-11",
           "name": "LANBridge",
           "type": "LAN",
-          "mac_address": "AA:BB:CC:00:00:50",
+          "mac_address": "AA:BB:CC:00:00:01",
           "blocking_state": "UNKNOWN",
           "node_links": []
         },

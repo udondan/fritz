@@ -2146,7 +2146,7 @@ async fn prints_the_state_as_text() {
     assert!(
         mesh.starts_with(
             "NODE       IP          ROLE    MODEL                   MAC\n\
-             device-50  192.0.2.34  master  FRITZ!Box 7690          AA:BB:CC:00:00:50\n\
+             device-50  192.0.2.34  master  FRITZ!Box 7690          AA:BB:CC:00:00:01\n\
              device-51  -           slave   FRITZ!Repeater 1200 AX  AA:BB:CC:00:00:52\n"
         ),
         "{mesh}"
