@@ -27,6 +27,8 @@ Unofficial, not affiliated with FRITZ! GmbH.
   system, and certificate pinning
 - Records fixtures from a device (reads only) and anonymizes them, for
   [`fritz-sim`](https://crates.io/crates/fritz-sim)
+- Records scenarios of reads, changes and waits against a device and
+  compares two runs, to align the simulator with real devices
 
 Changes to devices (`change::Changer`) need a permit at run time, like
 `FRITZ_ALLOW_WRITE=1`, a device on the allow list and the token of a plan.

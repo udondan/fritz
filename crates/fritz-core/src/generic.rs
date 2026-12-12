@@ -163,6 +163,26 @@ pub async fn call(
 /// Calls an action after [checking](check) it, and returns its output
 /// arguments as they are. Only for values that never leave the crate, like
 /// the session IDs in the paths of list documents.
+/// The arguments in the order of the inputs in the SCPD, which some
+/// devices expect in the SOAP envelope. Arguments that are no input come
+/// last, in their order.
+pub(crate) fn in_order<'a>(
+    action: &Action,
+    arguments: &'a [(String, String)],
+) -> Vec<(&'a str, &'a str)> {
+    let mut ordered: Vec<(&str, &str)> = arguments
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .collect();
+    ordered.sort_by_key(|(name, _)| {
+        action
+            .inputs()
+            .position(|a| a.name == *name)
+            .unwrap_or(usize::MAX)
+    });
+    ordered
+}
+
 pub(crate) async fn send(
     client: &Client,
     service: &Service,
@@ -170,13 +190,43 @@ pub(crate) async fn send(
     arguments: &[(String, String)],
 ) -> Result<Vec<(String, String)>, Error> {
     check(service, action, arguments)?;
-    let arguments: Vec<(&str, &str)> = arguments
-        .iter()
-        .map(|(n, v)| (n.as_str(), v.as_str()))
-        .collect();
+    let arguments = in_order(action, arguments);
     Ok(client
         .call(service, &action.name, &arguments)
         .await?
         .into_iter()
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use tr064::{Argument, Direction};
+
+    use super::*;
+
+    #[test]
+    fn puts_arguments_in_the_order_of_the_inputs() {
+        let argument = |name: &str, direction| Argument {
+            name: name.to_owned(),
+            direction,
+            related_state_variable: String::new(),
+        };
+        let action = Action {
+            name: "SetThing".to_owned(),
+            arguments: vec![
+                argument("NewZeta", Direction::In),
+                argument("NewOut", Direction::Out),
+                argument("NewAlpha", Direction::In),
+            ],
+        };
+        let given = [
+            ("NewAlpha".to_owned(), "a".to_owned()),
+            ("NewOther".to_owned(), "o".to_owned()),
+            ("NewZeta".to_owned(), "z".to_owned()),
+        ];
+        assert_eq!(
+            in_order(&action, &given),
+            [("NewZeta", "z"), ("NewAlpha", "a"), ("NewOther", "o")]
+        );
+    }
 }

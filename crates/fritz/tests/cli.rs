@@ -4601,3 +4601,196 @@ async fn prints_the_internet_access_and_the_access_profiles() {
         "{error}"
     );
 }
+
+/// `fritz fixture record` and `fritz fixture compare`.
+mod scenario {
+    use fritz_core::identity::Identity;
+
+    use super::*;
+
+    const SCENARIO: &str = r#"
+name = "guest network on"
+ignore = ["NewUpTime"]
+
+[[step]]
+read = "WLANConfiguration3:GetInfo"
+
+[[step]]
+change = "WLANConfiguration3:SetEnable"
+arguments = { NewEnable = "1" }
+
+[[step]]
+wait = "10ms"
+
+[[step]]
+read = "WLANConfiguration3:GetInfo"
+"#;
+
+    /// A configuration that allows changes to the device of the fixture,
+    /// a scenario and a state directory.
+    struct Setup {
+        dir: tempfile::TempDir,
+    }
+
+    impl Setup {
+        fn new() -> Self {
+            let setup = Self {
+                dir: tempfile::tempdir().unwrap(),
+            };
+            let identity =
+                Identity::of("uuid:00000000-0000-4000-8000-000000000001", "AABBCC000001");
+            let config = format!("[write]\nallow = [\"{identity}\"]\n");
+            std::fs::write(setup.path("config.toml"), config).unwrap();
+            std::fs::write(setup.path("scenario.toml"), SCENARIO).unwrap();
+            setup
+        }
+
+        fn path(&self, name: &str) -> String {
+            self.dir.path().join(name).display().to_string()
+        }
+
+        /// Runs `fritz` with the password, the configuration, the state
+        /// directory and the variables.
+        async fn run(&self, args: &[&str], vars: &[(&str, &str)]) -> Output {
+            let mut env = vec![
+                ("FRITZ_PASSWORD".to_owned(), fritz_sim::PASSWORD.to_owned()),
+                ("FRITZ_CONFIG".to_owned(), self.path("config.toml")),
+                ("FRITZ_STATE_DIR".to_owned(), self.path("state")),
+            ];
+            env.extend(vars.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())));
+            fritz_blocking(strings(args), env, "").await
+        }
+
+        /// Records the scenario against a new simulator into `out`.
+        async fn record(&self, out: &str, vars: &[(&str, &str)]) -> Output {
+            let fixture = fritz_sim::Fixture::load(FIXTURE).unwrap();
+            let sim = fritz_sim::Sim::start(fixture).await.unwrap();
+            let (scenario, out) = (self.path("scenario.toml"), self.path(out));
+            let args = [
+                "--host",
+                sim.url().as_str(),
+                "--user",
+                fritz_sim::USERNAME,
+                "fixture",
+                "record",
+                &scenario,
+                "--out",
+                &out,
+            ];
+            self.run(&args, vars).await
+        }
+
+        async fn compare(&self, output: &str) -> Output {
+            let (a, b) = (self.path("a.json"), self.path("b.json"));
+            self.run(&["-o", output, "fixture", "compare", &a, &b], &[])
+                .await
+        }
+
+        /// Changes the transcript `b.json`.
+        fn edit(&self, change: impl FnOnce(&mut serde_json::Value)) {
+            let path = self.path("b.json");
+            let text = std::fs::read_to_string(&path).unwrap();
+            let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+            change(&mut json);
+            std::fs::write(&path, json.to_string()).unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn records_and_compares_runs() {
+        let setup = Setup::new();
+        let write = [("FRITZ_ALLOW_WRITE", "1")];
+        let recorded = setup.record("a.json", &write).await;
+        let printed = success(&recorded);
+        assert!(
+            printed.starts_with("recorded 4 steps of \"guest network on\" from FRITZ!Box 7690 "),
+            "{printed}"
+        );
+        let progress = stderr(&recorded);
+        assert!(
+            progress
+                .contains("step 2/4 change WLANConfiguration3:SetEnable NewEnable=1: outputs ("),
+            "{progress}"
+        );
+        assert!(
+            progress.contains("step 3/4 wait 10ms: waited ("),
+            "{progress}"
+        );
+        success(&setup.record("b.json", &write).await);
+
+        let same = success(&setup.compare("text").await);
+        assert_eq!(same, "no differences\n");
+
+        setup.edit(|json| {
+            json["steps"][3]["outcome"]["outputs"]["NewEnable"] = "0".into();
+            json["steps"][1]["elapsed_ms"] = 100_000.into();
+        });
+        let output = setup.compare("text").await;
+        assert_eq!(output.status.code(), Some(1));
+        let text = stdout(&output);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines[0],
+            "step 4: read WLANConfiguration3:GetInfo: NewEnable: \"1\" vs \"0\""
+        );
+        assert!(
+            lines[1].starts_with(
+                "note: step 2: change WLANConfiguration3:SetEnable NewEnable=1: took "
+            ),
+            "{text}"
+        );
+        assert!(lines[1].ends_with(" vs 100000 ms"), "{text}");
+        assert_eq!(lines[2..], ["1 difference"]);
+
+        setup.edit(|json| {
+            json["steps"][0]["outcome"]["outputs"]["NewSSID"] = "other".into();
+        });
+        let output = setup.compare("json").await;
+        assert_eq!(output.status.code(), Some(1));
+        let json: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        assert_eq!(json["equal"], false);
+        assert_eq!(json["differences"][0]["step"], 1);
+        assert_eq!(json["differences"].as_array().unwrap().len(), 2);
+        let text = stdout(&setup.compare("text").await);
+        assert!(text.ends_with("\n2 differences\n"), "{text}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refuses_changes_without_the_permit() {
+        let setup = Setup::new();
+        let error = failure(&setup.record("a.json", &[]).await);
+        assert!(
+            error.contains("step 2 (change WLANConfiguration3:SetEnable NewEnable=1) is refused"),
+            "{error}"
+        );
+        assert!(error.contains("FRITZ_ALLOW_WRITE=1"), "{error}");
+        assert!(!setup.dir.path().join("a.json").exists());
+    }
+
+    #[test]
+    fn needs_a_scenario_and_transcripts() {
+        let setup = Setup::new();
+        let missing = setup.path("missing.toml");
+        let out = setup.path("a.json");
+        let args = ["fixture", "record", &missing, "--out", &out];
+        let error = failure(&fritz(&args));
+        assert!(error.contains("cannot load the scenario"), "{error}");
+
+        let scenario = setup.path("scenario.toml");
+        let inside = Path::new(env!("CARGO_MANIFEST_DIR")).join("transcript.json");
+        let inside = inside.display().to_string();
+        let args = ["fixture", "record", &scenario, "--out", &inside];
+        let error = failure(&fritz(&args));
+        assert!(error.contains("inside the git repository"), "{error}");
+
+        // Below a file: no directory can be created there.
+        let nowhere = format!("{scenario}/transcript.json");
+        let args = ["fixture", "record", &scenario, "--out", &nowhere];
+        let error = failure(&fritz(&args));
+        assert!(error.contains("cannot create the directory"), "{error}");
+
+        let args = ["fixture", "compare", &out, &out];
+        let error = failure(&fritz(&args));
+        assert!(error.contains("cannot load"), "{error}");
+    }
+}

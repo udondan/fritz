@@ -83,10 +83,16 @@ mise exec -- tdqs lint --file crates/fritz/tests/data/mcp-tools.json --fail-on w
 
 ## A real device
 
-Never send a write action to a real device, also not to check a change by
-hand. Against a real device, only actions that read (`Get*` without side
-effects) and discovery are allowed. Every write path is tested against
-`fritz-sim` only.
+Never send a write action to a device that is in use, also not to check a
+change by hand. Against such a device, only actions that read (`Get*`
+without side effects) and discovery are allowed.
+
+Writes go only to a dedicated test device that nobody relies on. Every
+write path is tested on such a device once, and `fritz-sim` is aligned with
+what the device does, see
+[Align the sim with a real device](#align-the-sim-with-a-real-device).
+Development and the automated tests never write to a real device; they run
+against `fritz-sim`.
 
 ## Project rules
 
@@ -206,3 +212,53 @@ repository:
    values. Delete the raw capture when you no longer need it.
 
 Raw captures are personal and never go into the repository.
+
+## Align the sim with a real device
+
+`fritz-sim` answers like the device of its fixture, but it cannot know what
+a real device does after a change: which other values change along with it,
+how long it takes, which faults it returns. To find out, run the same
+scenario against a test device and against the simulator, and compare the
+two runs. A scenario with a change changes the device it runs against, so
+use a dedicated test device, which nobody relies on, never your home
+router, see [A real device](#a-real-device). A scenario of reads alone is
+safe on any device.
+
+1. Capture the test device and anonymize the capture into a fixture, as in
+   [Fixtures from other models](#fixtures-from-other-models), or use the
+   fixture of its model and FRITZ!OS version if there is one.
+2. Start the simulator with that fixture, in a terminal of its own:
+
+   ```sh
+   cargo run -p fritz-sim -- --fixture fritzbox-7690/8.25 --port 49000
+   ```
+
+3. Write the scenario as a TOML file, as described in the README under
+   [Record and compare scenarios](https://github.com/udondan/fritz#record-and-compare-scenarios).
+   Put outputs that change on their own, like `NewUpTime`, in `ignore`.
+4. Add the identities of both devices (`fritz change identity`) to `allow`
+   of the section `[write]` of the configuration, if the scenario changes
+   anything, and record it against both. Write the transcripts outside the
+   repository: the one of the real device can be personal.
+
+   ```sh
+   export FRITZ_ALLOW_WRITE=1
+   fritz fixture record scenario.toml --out ~/.local/share/fritz/runs/device.json
+   FRITZ_PASSWORD=fritz-sim-password fritz --host http://127.0.0.1:49000 \
+     --user fritz-sim fixture record scenario.toml \
+     --out ~/.local/share/fritz/runs/sim.json
+   ```
+
+5. Compare the two runs. It exits with 1 and lists every difference: a
+   value, an output only one of them returned, a fault instead of a result,
+   or a step of another kind.
+
+   ```sh
+   fritz fixture compare ~/.local/share/fritz/runs/device.json \
+     ~/.local/share/fritz/runs/sim.json
+   ```
+
+6. Fix the simulator or its fixture until the comparison shows no
+   differences, and add a test to `fritz-sim` for what was fixed.
+
+Transcripts of a real device never go into the repository.

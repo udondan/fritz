@@ -150,23 +150,23 @@ impl Reboot {
 
 /// `DeviceInfo:GetInfo`, the only action read to wait for a device.
 #[derive(Debug)]
-pub(super) struct Probe {
+pub(crate) struct Probe {
     service: Service,
     action: Action,
 }
 
 /// What `DeviceInfo:GetInfo` answers.
 #[derive(Debug)]
-pub(super) struct Info {
-    pub(super) model: Option<String>,
-    pub(super) serial: Option<String>,
-    pub(super) uptime: Option<u64>,
+pub(crate) struct Info {
+    pub(crate) model: Option<String>,
+    pub(crate) serial: Option<String>,
+    pub(crate) uptime: Option<u64>,
     /// The installed firmware, like `285.08.25`.
-    pub(super) version: Option<String>,
+    pub(crate) version: Option<String>,
 }
 
 impl Probe {
-    pub(super) async fn new(client: &Client) -> Result<Self, Error> {
+    pub(crate) async fn new(client: &Client) -> Result<Self, Error> {
         let (service, scpd) = generic::service(client, "DeviceInfo1").await?;
         let action = generic::action(&service, &scpd, "GetInfo")?.clone();
         Ok(Self { service, action })
@@ -179,7 +179,7 @@ impl Probe {
         Ok((probe, info))
     }
 
-    pub(super) async fn read(&self, client: &Client) -> Result<Info, Error> {
+    pub(crate) async fn read(&self, client: &Client) -> Result<Info, Error> {
         let out = generic::send(client, &self.service, &self.action, &[]).await?;
         let get = |name: &str| {
             out.iter()
