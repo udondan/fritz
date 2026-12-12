@@ -51,6 +51,7 @@ use crate::change::reboot::Probe;
 use crate::change::{self, Changer};
 use crate::generic;
 use crate::policy::{self, Class};
+use crate::redact;
 
 pub use compare::{Comparison, Finding, compare};
 
@@ -129,9 +130,45 @@ impl fmt::Display for Step {
         };
         write!(f, "{kind} {service}:{action}")?;
         for (name, value) in arguments {
-            write!(f, " {name}={value}")?;
+            write!(f, " {name}={}", redact::value(name, value))?;
         }
         Ok(())
+    }
+}
+
+impl Step {
+    /// The step with its arguments as they may be shown and stored, see
+    /// [`redact::value`].
+    fn redacted(&self) -> Self {
+        let hide = |arguments: &BTreeMap<String, String>| {
+            arguments
+                .iter()
+                .map(|(name, value)| (name.clone(), redact::value(name, value)))
+                .collect()
+        };
+        match self {
+            Self::Read {
+                service,
+                action,
+                arguments,
+            } => Self::Read {
+                service: service.clone(),
+                action: action.clone(),
+                arguments: hide(arguments),
+            },
+            Self::Change {
+                service,
+                action,
+                arguments,
+            } => Self::Change {
+                service: service.clone(),
+                action: action.clone(),
+                arguments: hide(arguments),
+            },
+            Self::Wait { milliseconds } => Self::Wait {
+                milliseconds: *milliseconds,
+            },
+        }
     }
 }
 
@@ -490,7 +527,7 @@ pub async fn record(
         let start = Instant::now();
         let outcome = run(changer, checked).await?;
         let entry = Entry {
-            step: step.clone(),
+            step: step.redacted(),
             outcome,
             elapsed_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };

@@ -510,3 +510,37 @@ fn notes_other_devices_and_slow_steps() {
         ]
     );
 }
+
+#[tokio::test]
+async fn hides_secret_arguments_in_progress_and_transcripts() {
+    let setup = Setup::new().await;
+    let text = r#"
+name = "guest key"
+
+[[step]]
+change = "WLANConfiguration3:SetSecurityKeys"
+arguments = { NewWEPKey0 = "", NewWEPKey1 = "", NewWEPKey2 = "", NewWEPKey3 = "", NewPreSharedKey = "", NewKeyPassphrase = "secret-passphrase" }
+"#;
+    let scenario = Scenario::parse(text).unwrap();
+    let refused = record(&mut setup.changer(WRITE), &scenario, "1.2.3", |_, _| {})
+        .await
+        .unwrap_err();
+    let shown = refused.to_string();
+    assert!(shown.contains("NewKeyPassphrase=***"), "{shown}");
+
+    let critical = Permit {
+        write: true,
+        critical: true,
+    };
+    let mut progress = Vec::new();
+    let transcript = record(&mut setup.changer(critical), &scenario, "1.2.3", |_, e| {
+        progress.push(e.step.to_string());
+    })
+    .await
+    .unwrap();
+    assert!(progress[0].contains("NewKeyPassphrase=***"), "{progress:?}");
+    let stored = serde_json::to_string(&transcript).unwrap();
+    assert!(!stored.contains("secret-passphrase"), "{stored}");
+    // The device got the real value.
+    assert!(setup.calls().contains(&"SetSecurityKeys".to_owned()));
+}
