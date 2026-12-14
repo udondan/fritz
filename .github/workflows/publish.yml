@@ -133,7 +133,7 @@ jobs:
       # Builds the musl binaries in a container with the C toolchain aws-lc-rs needs.
       - name: Install cross
         if: matrix.cross
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
           tool: cross
 
