@@ -23,7 +23,7 @@ jobs:
       # not start the Publish workflow, and commits pushed with it would not
       # start the checks of the release pull request.
       - id: release
-        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
           token: ${{ secrets.OVERRIDE_TOKEN }}
 
