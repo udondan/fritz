@@ -26,7 +26,7 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "net", "process", "rt", "time"] }
 toml = "1.2.3"
 tr064.workspace = true
-tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
@@ -47,5 +47,5 @@ workspace = true
 axum = "=0.8.9"
 fritz-sim.workspace = true
 tempfile = "=3.27.0"
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "std"] }
 tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "test-util"] }
