@@ -29,8 +29,8 @@ serde-saphyr = { version = "=3.1.0", default-features = false, features = ["seri
 serde_json = "=1.0.157"
 tokio = { version = "=1.54.2", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 tr064.workspace = true
-tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std", "env-filter"] }
+tracing = { version = "=0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "std", "env-filter"] }
 
 [lints]
 workspace = true
