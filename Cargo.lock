@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "fritz"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "anyhow",
  "axum",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "fritz-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "apple-native-keyring-store",
  "axum",
@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "fritz-sim"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "axum",
