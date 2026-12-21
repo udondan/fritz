@@ -811,6 +811,21 @@ async fn refuses_to_plan_when_the_firmware_cannot_be_read() {
 }
 
 #[tokio::test]
+async fn updates_when_the_updates_by_the_provider_cannot_be_read() {
+    let setup = Setup::offered().await;
+    setup.sim.inject(Injection::fault(
+        "ManagementServer1",
+        "X_AVM-DE_GetTR069FirmwareDownloadEnabled",
+        606,
+    ));
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    assert_eq!(plan.provider_updates, None);
+    changer.update(&plan.token, "8.51").await.unwrap();
+    assert_eq!(setup.sent(), 1);
+}
+
+#[tokio::test]
 async fn refuses_another_device_after_the_restart() {
     let setup = Setup::offered().await;
     setup.sim.inject(Injection::Update {
