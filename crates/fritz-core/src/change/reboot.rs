@@ -288,13 +288,16 @@ impl Changer {
         let mut down = false;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
+            tokio::time::sleep(wait.interval.min(left)).await;
+            let left = deadline.saturating_duration_since(Instant::now());
+            // A read that the end of the wait cuts short would look like a
+            // device that stopped answering.
             if left.is_zero() {
                 break;
             }
-            tokio::time::sleep(wait.interval.min(left)).await;
-            let left = deadline.saturating_duration_since(Instant::now());
+            let limit = left.max(wait.interval);
             let read = reboot.probe.read(&self.client);
-            let Ok(Ok(info)) = tokio::time::timeout(left, read).await else {
+            let Ok(Ok(info)) = tokio::time::timeout(limit, read).await else {
                 if !down {
                     down = true;
                     progress(State::Rebooting);

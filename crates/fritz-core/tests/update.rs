@@ -31,6 +31,13 @@ const FAST: Wait = Wait {
     budget: Duration::from_secs(5),
 };
 
+/// For tests that wait until the time is over: a busy computer still
+/// finishes some reads within it.
+const SHORT: Wait = Wait {
+    interval: Duration::from_millis(10),
+    budget: Duration::from_secs(1),
+};
+
 struct Setup {
     sim: Sim,
     dir: tempfile::TempDir,
@@ -543,13 +550,9 @@ async fn times_out_when_the_device_does_not_come_back() {
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
     let update = changer.update(&plan.token, "8.51").await.unwrap();
-    let wait = Wait {
-        interval: Duration::from_millis(10),
-        budget: Duration::from_millis(100),
-    };
     let mut seen = Vec::new();
     let report = changer
-        .wait_update(&update, wait, |state| seen.push(state))
+        .wait_update(&update, SHORT, |state| seen.push(state))
         .await
         .unwrap();
     assert_eq!(seen, [State::Installing, State::Restarting, State::Timeout]);
@@ -568,9 +571,10 @@ async fn times_out_when_the_device_keeps_installing() {
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
     let update = changer.update(&plan.token, "8.51").await.unwrap();
+    // A read gets an interval at least, so the last one is not cut short.
     let wait = Wait {
-        interval: Duration::from_millis(10),
-        budget: Duration::from_millis(60),
+        interval: Duration::from_millis(500),
+        budget: Duration::from_millis(1250),
     };
     let mut seen = Vec::new();
     let report = changer
@@ -710,11 +714,7 @@ async fn tells_when_it_is_unknown_whether_the_device_got_the_update() {
         );
         // Waiting only reads: the device did not get the update, so it
         // does not restart.
-        let wait = Wait {
-            interval: Duration::from_millis(10),
-            budget: Duration::from_millis(60),
-        };
-        let waited = changer.wait_update(&update, wait, |_| {}).await.unwrap();
+        let waited = changer.wait_update(&update, SHORT, |_| {}).await.unwrap();
         assert_eq!(waited.outcome, State::Timeout);
         assert!(
             waited.error.as_deref().unwrap().contains(error),
@@ -911,11 +911,7 @@ async fn keeps_reading_until_the_firmware_can_be_read_after_the_restart() {
     setup
         .sim
         .inject(Injection::fault("UserInterface1", "X_AVM-DE_GetInfo", 501));
-    let wait = Wait {
-        interval: Duration::from_millis(10),
-        budget: Duration::from_millis(200),
-    };
-    let report = changer.wait_update(&update, wait, |_| {}).await.unwrap();
+    let report = changer.wait_update(&update, SHORT, |_| {}).await.unwrap();
     assert_eq!(report.outcome, State::Timeout);
     assert_eq!(report.uptime, Some(0));
     assert!(
@@ -937,15 +933,16 @@ async fn goes_on_waiting_when_the_device_answers_again_without_a_restart() {
         .sim
         .inject(Injection::fault("DeviceInfo1", "GetInfo", 501));
     let mut seen = Vec::new();
-    let hiccup = async {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        setup.sim.clear_injections();
-    };
-    let (report, ()) = tokio::join!(
-        changer.wait_update(&update, FAST, |state| seen.push(state)),
-        hiccup
-    );
-    let report = report.unwrap();
+    let report = changer
+        .wait_update(&update, FAST, |state| {
+            // The hiccup ends once it was noticed.
+            if state == State::Restarting {
+                setup.sim.clear_injections();
+            }
+            seen.push(state);
+        })
+        .await
+        .unwrap();
     assert_eq!(report.outcome, State::Updated);
     assert_eq!(
         seen[..3],
@@ -963,16 +960,10 @@ async fn counts_a_device_that_answers_too_late_as_down() {
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_update().await.unwrap();
     let update = changer.update(&plan.token, "8.51").await.unwrap();
-    setup
-        .sim
-        .inject(Injection::Delay(Duration::from_millis(500)));
-    let wait = Wait {
-        interval: Duration::from_millis(10),
-        budget: Duration::from_millis(100),
-    };
+    setup.sim.inject(Injection::Delay(Duration::from_secs(5)));
     let mut seen = Vec::new();
     let report = changer
-        .wait_update(&update, wait, |state| seen.push(state))
+        .wait_update(&update, SHORT, |state| seen.push(state))
         .await
         .unwrap();
     assert_eq!(seen, [State::Installing, State::Restarting, State::Timeout]);
