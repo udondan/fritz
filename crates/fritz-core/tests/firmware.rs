@@ -89,13 +89,45 @@ async fn reads_a_device_without_an_update() {
             info_url: None,
             update_state: Some("Stopped".to_owned()),
             auto_update: Some("all".to_owned()),
+            provider_updates: Some(true),
             last_update_time: Some("2026-08-02T03:28:11+02:00".to_owned()),
             last_update_result: Some("succeeded".to_owned()),
             previous_version: Some("285.08.22".to_owned()),
         }
     );
     // Only the getters; never X_AVM-DE_CheckUpdate.
-    assert_eq!(called, ["GetInfo", "GetInfo", "X_AVM-DE_GetInfo"]);
+    assert_eq!(
+        called,
+        [
+            "GetInfo",
+            "GetInfo",
+            "X_AVM-DE_GetInfo",
+            "X_AVM-DE_GetTR069FirmwareDownloadEnabled"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn reads_whether_the_provider_may_install_updates() {
+    for (version, mode, provider) in [("8.51", "all", true), ("8.55", "notify", false)] {
+        let dir = Path::new(FIXTURE).with_file_name(version);
+        let (firmware, _) = read(Fixture::load(&dir).unwrap()).await;
+        assert_eq!(firmware.auto_update.as_deref(), Some(mode), "{version}");
+        assert_eq!(firmware.provider_updates, Some(provider), "{version}");
+    }
+    // Without the right to read it.
+    let fixture = Fixture::load(FIXTURE).unwrap().with_answer(
+        "ManagementServer1",
+        "X_AVM-DE_GetTR069FirmwareDownloadEnabled",
+        None,
+        Answer::Fault {
+            code: 606,
+            description: "Action not authorized".to_owned(),
+        },
+    );
+    let (firmware, _) = read(fixture).await;
+    assert_eq!(firmware.state, State::NoUpdate);
+    assert_eq!(firmware.provider_updates, None);
 }
 
 #[tokio::test]
@@ -189,7 +221,8 @@ async fn checks_for_a_new_version_before_reading() {
             "X_AVM-DE_CheckUpdate",
             "GetInfo",
             "GetInfo",
-            "X_AVM-DE_GetInfo"
+            "X_AVM-DE_GetInfo",
+            "X_AVM-DE_GetTR069FirmwareDownloadEnabled"
         ]
     );
 }

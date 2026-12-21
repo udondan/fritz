@@ -13,7 +13,7 @@ use crate::change::{StateDir, changer};
 use crate::context::Context;
 use crate::output::{Format, show};
 use crate::reboot::parse_duration;
-use crate::status::{duration, pairs};
+use crate::status::{duration, pairs, provider_updates};
 
 #[derive(Debug, Args)]
 pub(crate) struct UpdateArgs {
@@ -103,6 +103,10 @@ fn plan_pairs(plan: &UpdatePlan) -> Vec<(&'static str, Option<String>)> {
         ("info", plan.info_url.clone()),
         ("update state", plan.update_state.clone()),
         ("automatic updates", plan.auto_update.clone()),
+        (
+            "provider updates",
+            plan.provider_updates.map(provider_updates),
+        ),
         ("uptime", plan.uptime.map(duration)),
         (
             "action",

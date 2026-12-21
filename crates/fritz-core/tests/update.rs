@@ -175,6 +175,8 @@ async fn installs_the_offered_update_and_waits_until_the_device_runs_it() {
     assert_eq!(plan.offered, "8.51");
     assert_eq!(plan.build_type.as_deref(), Some("Release"));
     assert_eq!(plan.update_state.as_deref(), Some("Stopped"));
+    assert_eq!(plan.auto_update.as_deref(), Some("all"));
+    assert_eq!(plan.provider_updates, Some(true));
     assert_eq!(plan.uptime, Some(760_415));
     assert_eq!(plan.class, "critical: changes UserInterface");
     assert_eq!(plan.warning, WARNING);
@@ -255,6 +257,8 @@ async fn installs_the_offered_update_and_waits_until_the_device_runs_it() {
     assert_eq!(last["details"]["outcome"], "updated", "{last}");
     assert_eq!(last["details"]["installed"], "285.08.51", "{last}");
     assert_eq!(audit[1]["details"]["auto_update"], "all", "{}", audit[1]);
+    let provider = &audit[1]["details"]["provider_updates"];
+    assert_eq!(provider, "true", "{}", audit[1]);
     let planned = &audit[0]["details"];
     assert_eq!(planned["installed"], "285.08.25", "{planned}");
     assert_eq!(planned["offered"], "8.51", "{planned}");

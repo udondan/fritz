@@ -169,8 +169,8 @@ enum Command {
     },
     /// The installed firmware and the update the device offers.
     ///
-    /// Also automatic updates and the last update. Only reads what the
-    /// device knows; `fritz firmware check` asks it to look for a new version
+    /// Also automatic updates, whether the internet provider may install
+    /// updates, and the last update. Only reads what the device knows; `fritz firmware check` asks it to look for a new version
     /// first. `fritz firmware update` installs the offered update.
     Firmware {
         #[command(subcommand)]
