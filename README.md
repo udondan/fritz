@@ -277,10 +277,11 @@ Hint     CRC errors rose by 3 in 60 s: data was lost on the line
 ```
 
 `fritz firmware` shows more about updates than the overview: the version the
-device offers, the kind of build, what automatic updates do and how the last
-update went. The state is `available`, `none`, `unknown` (the device does not
-tell, for example after a failed check) or `unsupported` (the device has no
-update service). What the device does not report is `unknown`, never `none`.
+device offers, the kind of build, what automatic updates do, whether the
+internet provider may install updates and how the last update went. The state
+is `available`, `none`, `unknown` (the device does not tell, for example after
+a failed check) or `unsupported` (the device has no update service). What the
+device does not report is `unknown`, never `none`.
 It only reads what the device knows. `fritz firmware check` asks the device to
 look for a new version on its update server first, and then shows the same.
 The device looks in the background; `fritz firmware check` reads again every
@@ -295,12 +296,26 @@ the offered update; see [Changes](#changes).
 
 ```console
 $ fritz firmware
-Installed    285.08.25 (release)
-Offered      none
-Auto update  install all updates
-Last update  successful, 2026-08-02 03:28, from 285.08.22
-State        no update offered
+Installed         285.08.25 (release)
+Offered           none
+Auto update       install all updates
+Provider updates  allowed
+Last update       successful, 2026-08-02 03:28, from 285.08.22
+State             no update offered
 ```
+
+Two independent settings let a FRITZ!Box update without you. `fritz` only shows
+them; change them in the web interface, where the names can differ between
+versions:
+
+- `Auto update`: what the device does with new versions by itself, under
+  *System > Update > Auto Update*.
+- `Provider updates`: whether the internet provider may install updates by
+  remote management (TR-069), whatever `Auto update` says: *Permit automatic
+  updates* under *Internet > Account Information > Provider Services*. The
+  page is missing if the provider does not support it.
+
+With both off, security updates wait until you install them.
 
 ### Hosts and mesh
 
@@ -1094,7 +1109,7 @@ claude mcp add fritz -- fritz --host 192.168.178.1 --user agent mcp
 | ----------------------- | ----------------------------------------------------------- |
 | `fritz_overview`        | Model, firmware, uptime, connection, rights, `system` load  |
 | `fritz_internet`        | Internet connection, DNS, rates, DSL line, `dsl_details`    |
-| `fritz_firmware`        | Installed and offered firmware, auto update, last update; `check` asks the device to look for a new version first |
+| `fritz_firmware`        | Installed and offered firmware, auto update, updates by the provider, last update; `check` asks the device to look for a new version first |
 | `fritz_wlan`            | Wireless networks, guest network, `clients`, `details`      |
 | `fritz_interfaces`      | LAN and WLAN counters of bytes, packets, errors; LAN ports  |
 | `fritz_traffic`         | WAN rates, utilization, totals; averages: `sample_seconds`  |
@@ -1195,16 +1210,16 @@ restart was sent. Then the device may or may not restart. `fritz reboot`
 never sends the restart again on its own, and exits with an error after
 `timeout` and `unknown`.
 
-`fritz firmware update` installs the firmware update the device offers, as
-the critical change `UserInterface:X_AVM-DE_DoUpdate`. The plan shows the
-installed and the offered version, what automatic updates do, what the
-update takes down and what to make sure of first: a current backup of the
-configuration, stable power, a wired connection and a time when nobody needs
-the network. There is no plan if the offer is not newer than the installed
-version, is not a release build, or either version is missing or cannot be
-compared. The update needs the token and the offered version of the plan
-(`--expect`), and is only sent while the device still offers exactly that
-version:
+`fritz firmware update` installs the firmware update the device offers, as the
+critical change `UserInterface:X_AVM-DE_DoUpdate`. The plan shows the installed
+and the offered version, what automatic updates do, whether the internet
+provider may install updates, what the update takes down and what to make sure
+of first: a current backup of the configuration, stable power, a wired
+connection and a time when nobody needs the network. There is no plan if the
+offer is not newer than the installed version, is not a release build, or
+either version is missing or cannot be compared. The update needs the token and
+the offered version of the plan (`--expect`), and is only sent while the device
+still offers exactly that version:
 
 ```sh
 export FRITZ_ALLOW_WRITE=1 FRITZ_ALLOW_CRITICAL=1

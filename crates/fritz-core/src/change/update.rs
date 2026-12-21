@@ -86,6 +86,8 @@ pub struct UpdatePlan {
     pub update_state: Option<String>,
     /// What the device does with new versions by itself, like `all`.
     pub auto_update: Option<String>,
+    /// Whether the internet provider may install firmware by itself.
+    pub provider_updates: Option<bool>,
     /// Seconds since the last start.
     pub uptime: Option<u64>,
     /// The class of `X_AVM-DE_DoUpdate`, like `critical: changes
@@ -340,6 +342,7 @@ impl Changer {
             info_url: firmware.info_url,
             update_state: firmware.update_state,
             auto_update: firmware.auto_update,
+            provider_updates: firmware.provider_updates,
             uptime: info.uptime,
             class: plan.class,
             warning: WARNING,
@@ -386,6 +389,10 @@ impl Changer {
         details.insert(
             "auto_update".to_owned(),
             display(firmware.auto_update.as_ref()),
+        );
+        details.insert(
+            "provider_updates".to_owned(),
+            display(firmware.provider_updates.map(|p| p.to_string()).as_ref()),
         );
         // It is not accepted yet.
         details.remove("outcome");
@@ -471,10 +478,16 @@ impl Changer {
     }
 
     async fn read_firmware(&self) -> Result<(Info, Firmware), Error> {
-        Sources::new(&self.client)
-            .await?
-            .firmware(&self.client)
-            .await
+        let sources = Sources::new(&self.client).await?;
+        self.read_all(&sources).await
+    }
+
+    /// The firmware, with whether the provider may install updates.
+    /// Waiting for an update leaves that out, since it reads often.
+    async fn read_all(&self, sources: &Sources) -> Result<(Info, Firmware), Error> {
+        let (info, mut firmware) = sources.firmware(&self.client).await?;
+        firmware.provider_updates = provider_updates(&self.client).await;
+        Ok((info, firmware))
     }
 
     /// The sources, what they read before an update and the offered
@@ -484,10 +497,24 @@ impl Changer {
         expected: &str,
     ) -> Result<(Sources, Info, Firmware, String), Error> {
         let sources = Sources::new(&self.client).await?;
-        let (info, firmware) = sources.firmware(&self.client).await?;
+        let (info, firmware) = self.read_all(&sources).await?;
         let offered = installable(&firmware, Some(expected))?;
         Ok((sources, info, firmware, offered))
     }
+}
+
+/// Whether the provider may install updates; `None` if the device does not
+/// tell. It only adds a detail, so no error of reading it stops an update.
+async fn provider_updates(client: &Client) -> Option<bool> {
+    let read = async {
+        let (service, scpd) = generic::service(client, firmware::PROVIDER_SERVICE).await?;
+        let action = generic::action(&service, &scpd, firmware::PROVIDER_GETTER)?;
+        generic::call(client, &service, action, &[]).await
+    };
+    let answer = read
+        .await
+        .inspect_err(|error| tracing::debug!(%error, "cannot read the updates by the provider"));
+    firmware::provider_updates(&Values(answer.ok()?))
 }
 
 /// The version the device offers, if it can install it: it offers an

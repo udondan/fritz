@@ -79,6 +79,10 @@ fn firmware_pairs(firmware: &Firmware) -> Vec<(&'static str, Option<String>)> {
             "Auto update",
             or_unknown(firmware.auto_update.as_deref().map(auto_update)),
         ),
+        (
+            "Provider updates",
+            or_unknown(firmware.provider_updates.map(provider_updates)),
+        ),
         ("Last update", Some(last_update(firmware))),
         ("State", Some(state.to_owned())),
     ]
@@ -88,12 +92,17 @@ fn firmware_pairs(firmware: &Firmware) -> Vec<(&'static str, Option<String>)> {
 fn auto_update(mode: &str) -> String {
     match mode {
         "off" => "off",
-        "check" => "notify only",
+        "check" | "notify" => "notify only",
         "important" => "install important updates",
         "all" => "install all updates",
         other => other,
     }
     .to_owned()
+}
+
+/// Whether the internet provider may install updates.
+pub(crate) fn provider_updates(allowed: bool) -> String {
+    if allowed { "allowed" } else { "not allowed" }.to_owned()
 }
 
 /// The last update, like `successful, 2026-08-02 03:28, from 285.08.22`.
@@ -143,6 +152,7 @@ mod tests {
             offered: Some("8.30".to_owned()),
             info_url: Some("https://example.com/info.txt".to_owned()),
             auto_update: Some("check".to_owned()),
+            provider_updates: Some(false),
             last_update_time: Some("2026-10-02T03:12:44+02:00".to_owned()),
             last_update_result: Some("succeeded".to_owned()),
             previous_version: Some("8.22".to_owned()),
@@ -150,12 +160,13 @@ mod tests {
         };
         assert_eq!(
             text(&firmware),
-            "Installed    8.25 (release)\n\
-             Offered      8.30\n\
-             Info         https://example.com/info.txt\n\
-             Auto update  notify only\n\
-             Last update  successful, 2026-10-02 03:12, from 8.22\n\
-             State        update available\n"
+            "Installed         8.25 (release)\n\
+             Offered           8.30\n\
+             Info              https://example.com/info.txt\n\
+             Auto update       notify only\n\
+             Provider updates  not allowed\n\
+             Last update       successful, 2026-10-02 03:12, from 8.22\n\
+             State             update available\n"
         );
     }
 
@@ -163,12 +174,13 @@ mod tests {
     fn prints_unknown_for_missing_values() {
         assert_eq!(
             text(&Firmware::default()),
-            "Installed    unknown\n\
-             Offered      unknown\n\
-             Info         unknown\n\
-             Auto update  unknown\n\
-             Last update  unknown\n\
-             State        unknown\n"
+            "Installed         unknown\n\
+             Offered           unknown\n\
+             Info              unknown\n\
+             Auto update       unknown\n\
+             Provider updates  unknown\n\
+             Last update       unknown\n\
+             State             unknown\n"
         );
         let firmware = Firmware {
             state: State::Unsupported,
@@ -187,6 +199,7 @@ mod tests {
         for (mode, expected) in [
             ("off", "off"),
             ("check", "notify only"),
+            ("notify", "notify only"),
             ("important", "install important updates"),
             ("all", "install all updates"),
             ("other", "other"),

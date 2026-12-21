@@ -1,6 +1,7 @@
 //! The firmware of a device: the installed version, the update the device
-//! offers, automatic updates and the last update, read with the getters of
-//! `DeviceInfo` and `UserInterface` only.
+//! offers, automatic updates, whether the provider may install updates, and
+//! the last update, read with the getters of `DeviceInfo`, `UserInterface` and
+//! `ManagementServer` only.
 //!
 //! [`check`] first asks the device to look for a new version
 //! (`X_AVM-DE_CheckUpdate`), which only reads, see
@@ -17,6 +18,12 @@ use crate::read::{Reader, Values};
 
 /// The service with the update state.
 const SERVICE: &str = "UserInterface";
+
+/// The service of the remote management by the provider (TR-069).
+pub(crate) const PROVIDER_SERVICE: &str = "ManagementServer1";
+
+/// The getter that tells whether the provider may install firmware.
+pub(crate) const PROVIDER_GETTER: &str = "X_AVM-DE_GetTR069FirmwareDownloadEnabled";
 
 /// How often [`check`] reads the state while the device still looks for a
 /// new version.
@@ -67,9 +74,12 @@ pub struct Firmware {
     /// The state of the update process, like `Stopped`, `UpdateAvailable`
     /// or `Error`.
     pub update_state: Option<String>,
-    /// What the device does with new versions by itself: `off`, `check`
-    /// (only notifies), `important` or `all`.
+    /// What the device does with new versions by itself: `off`, `check` or
+    /// `notify` (both only notify), `important` or `all`.
     pub auto_update: Option<String>,
+    /// Whether the internet provider may install firmware by remote
+    /// management (TR-069), whatever `auto_update` says.
+    pub provider_updates: Option<bool>,
     /// When the last update was installed.
     pub last_update_time: Option<String>,
     /// Whether the last update worked: `succeeded` or `failed`.
@@ -97,7 +107,12 @@ pub async fn firmware(reader: &mut Reader) -> Result<Firmware, Error> {
     let interface = reader.try_read("UserInterface1", "GetInfo", &[]).await?;
     let getter = reader.try_read("UserInterface1", "X_AVM-DE_GetInfo", &[]);
     let extended = getter.await?.unwrap_or_default();
-    Ok(build(&info, interface.as_ref(), &extended))
+    let provider = reader.try_read(PROVIDER_SERVICE, PROVIDER_GETTER, &[]);
+    let provider = provider.await?.unwrap_or_default();
+    Ok(Firmware {
+        provider_updates: provider_updates(&provider),
+        ..build(&info, interface.as_ref(), &extended)
+    })
 }
 
 /// Asks the device to look for a new version on its update server, then
@@ -157,9 +172,16 @@ pub async fn check_within(
     Ok(firmware)
 }
 
+/// Whether the provider may install firmware, from the answer of
+/// [`PROVIDER_GETTER`].
+pub(crate) fn provider_updates(provider: &Values) -> Option<bool> {
+    provider.flag("NewTR069FirmwareDownloadEnabled")
+}
+
 /// The firmware from the answers of `DeviceInfo:GetInfo`,
 /// `UserInterface:GetInfo`, if the device gave one, and
-/// `UserInterface:X_AVM-DE_GetInfo`.
+/// `UserInterface:X_AVM-DE_GetInfo`, without
+/// [`provider_updates`](Firmware::provider_updates).
 pub(crate) fn build(info: &Values, interface: Option<&Values>, extended: &Values) -> Firmware {
     let state = interface.map_or(State::Unknown, state);
     let interface = interface.cloned().unwrap_or_default();
@@ -179,6 +201,7 @@ pub(crate) fn build(info: &Values, interface: Option<&Values>, extended: &Values
         info_url: interface.text("NewX_AVM-DE_InfoURL"),
         update_state: interface.text("NewX_AVM-DE_UpdateState"),
         auto_update: extended.text("NewX_AVM-DE_AutoUpdateMode"),
+        provider_updates: None,
         last_update_time: time.filter(|t| !t.starts_with("0001-")),
         last_update_result: result.filter(|r| r != "unknown"),
         previous_version: previous.map(|v| v.split(',').next().unwrap_or_default().to_owned()),
@@ -237,7 +260,7 @@ mod tests {
         let json = serde_json::to_value(&firmware).unwrap();
         assert_eq!(json["state"], "unknown");
         // All fields, with explicit nulls.
-        assert_eq!(json.as_object().unwrap().len(), 10);
+        assert_eq!(json.as_object().unwrap().len(), 11);
         assert!(json["offered"].is_null());
     }
 

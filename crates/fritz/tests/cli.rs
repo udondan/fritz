@@ -2755,11 +2755,12 @@ async fn shows_the_firmware() {
     let text = success(&run(&sim, &["-o", "text", "firmware"], password).await);
     assert_eq!(
         text,
-        "Installed    285.08.25 (release)\n\
-         Offered      none\n\
-         Auto update  install all updates\n\
-         Last update  successful, 2026-08-02 03:28, from 285.08.22\n\
-         State        no update offered\n"
+        "Installed         285.08.25 (release)\n\
+         Offered           none\n\
+         Auto update       install all updates\n\
+         Provider updates  allowed\n\
+         Last update       successful, 2026-08-02 03:28, from 285.08.22\n\
+         State             no update offered\n"
     );
     let json = success(&run(&sim, &["-o", "json", "firmware"], password).await);
     let firmware: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -2773,6 +2774,7 @@ async fn shows_the_firmware() {
             "info_url": null,
             "update_state": "Stopped",
             "auto_update": "all",
+            "provider_updates": true,
             "last_update_time": "2026-08-02T03:28:11+02:00",
             "last_update_result": "succeeded",
             "previous_version": "285.08.22",
@@ -4396,6 +4398,7 @@ mod update {
         assert!(plan.contains("285.08.25"), "{plan}");
         assert!(plan.contains("offered"), "{plan}");
         assert!(plan.contains("internet, WLAN and telephony"), "{plan}");
+        assert!(plan.contains("provider updates"), "{plan}");
         assert!(plan.contains("a wired connection to the device"), "{plan}");
         assert!(plan.contains("(valid for 300 s)"), "{plan}");
         assert!(plan.contains("--expect 8.51"), "{plan}");
