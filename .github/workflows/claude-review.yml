@@ -127,8 +127,12 @@ jobs:
           COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          comments=$(gh api --paginate "$COMMENTS" --jq '.[] | select(.user.login == "claude[bot]") | .body')
-          if ! grep -E "^Review result: (no|[1-9][0-9]*) issues? found in $HEAD_SHA" <<< "$comments"; then
+          # Like review-loop: only the last line of a comment counts.
+          result=$(gh api --paginate "$COMMENTS" --jq '
+            .[] | select(.user.login == "claude[bot]") | .body
+            | select(test("(^|\n)Review result: (no issues|[1-9][0-9]* issues?) found in " + env.HEAD_SHA + "\\s*\\z"))
+            | "found"')
+          if [ -z "$result" ]; then
             echo "::error::Claude posted no review result for $HEAD_SHA"
             exit 1
           fi
