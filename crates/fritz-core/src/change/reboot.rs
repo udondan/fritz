@@ -288,9 +288,6 @@ impl Changer {
         let mut down = false;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break;
-            }
             tokio::time::sleep(wait.interval.min(left)).await;
             let left = deadline.saturating_duration_since(Instant::now());
             // A read that the end of the wait cuts short would look like a
