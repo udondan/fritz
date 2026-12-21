@@ -1,0 +1,13 @@
+{
+  "out": {
+    "NewLayer1DownstreamMaxBitRate": "277723000",
+    "NewLayer1UpstreamMaxBitRate": "46104000",
+    "NewPhysicalLinkStatus": "Up",
+    "NewWANAccessType": "DSL",
+    "NewX_AVM-DE_DownstreamCurrentMaxSpeed": "750609",
+    "NewX_AVM-DE_DownstreamCurrentUtilization": "1451,7949,8317,7476,1915,3093,1485,6242,56441,8936,10352,5238,3978,9951,14148,12841,2759,8629,30823,750609",
+    "NewX_AVM-DE_UpstreamCurrentMaxSpeed": "22214",
+    "NewX_AVM-DE_UpstreamCurrentUtilization": "1729,5361,5274,5392,3934,2284,1614,5303,8132,6766,7260,4300,3179,7330,9352,10887,10849,5727,12205,22214"
+  },
+  "status": "ok"
+}

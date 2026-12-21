@@ -1,0 +1,15 @@
+{
+  "out": {
+    "NewDHCPRelay": "0",
+    "NewDHCPServerConfigurable": "1",
+    "NewDHCPServerEnable": "1",
+    "NewDNSServers": "192.0.2.73",
+    "NewDomainName": "(none)",
+    "NewIPRouters": "192.0.2.73",
+    "NewMaxAddress": "192.0.2.109",
+    "NewMinAddress": "192.0.2.103",
+    "NewReservedAddresses": "",
+    "NewSubnetMask": "255.255.255.0"
+  },
+  "status": "ok"
+}

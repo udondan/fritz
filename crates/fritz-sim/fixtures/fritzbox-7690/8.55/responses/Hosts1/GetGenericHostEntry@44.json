@@ -1,0 +1,12 @@
+{
+  "out": {
+    "NewActive": "0",
+    "NewAddressSource": "DHCP",
+    "NewHostName": "device-44",
+    "NewIPAddress": "192.0.2.35",
+    "NewInterfaceType": "",
+    "NewLeaseTimeRemaining": "0",
+    "NewMACAddress": "AA:BB:CC:00:00:3F"
+  },
+  "status": "ok"
+}
