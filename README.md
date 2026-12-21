@@ -278,9 +278,10 @@ Hint     CRC errors rose by 3 in 60 s: data was lost on the line
 
 `fritz firmware` shows more about updates than the overview: the version the
 device offers, the kind of build, what automatic updates do, whether the
-internet provider may install updates and how the last update went. The state is `available`, `none`, `unknown` (the device does not
-tell, for example after a failed check) or `unsupported` (the device has no
-update service). What the device does not report is `unknown`, never `none`.
+internet provider may install updates and how the last update went. The state
+is `available`, `none`, `unknown` (the device does not tell, for example after
+a failed check) or `unsupported` (the device has no update service). What the
+device does not report is `unknown`, never `none`.
 It only reads what the device knows. `fritz firmware check` asks the device to
 look for a new version on its update server first, and then shows the same.
 The device looks in the background; `fritz firmware check` reads again every
@@ -1212,9 +1213,9 @@ never sends the restart again on its own, and exits with an error after
 `fritz firmware update` installs the firmware update the device offers, as
 the critical change `UserInterface:X_AVM-DE_DoUpdate`. The plan shows the
 installed and the offered version, what automatic updates do, whether the
-internet provider may install updates, what the update takes down and what to make sure of first: a current backup of the
-configuration, stable power, a wired connection and a time when nobody needs
-the network. There is no plan if the offer is not newer than the installed
+internet provider may install updates, what the update takes down and what to
+make sure of first: a current backup of the configuration, stable power, a
+wired connection and a time when nobody needs the network. There is no plan if the offer is not newer than the installed
 version, is not a release build, or either version is missing or cannot be
 compared. The update needs the token and the offered version of the plan
 (`--expect`), and is only sent while the device still offers exactly that
