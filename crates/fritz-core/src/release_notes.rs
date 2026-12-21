@@ -178,7 +178,9 @@ pub fn select(releases: Vec<Release>, selection: Selection) -> Result<Vec<Releas
             })
         })
         .collect();
-    if selected.is_empty() {
+    // Also if there are notes of versions in between: those alone would pass
+    // for the notes of the offered version.
+    if !selected.iter().any(|r| numbers(&r.version) == Some(last)) {
         return Err(Error::Missing {
             wanted: wanted.to_owned(),
             versions,
@@ -339,6 +341,7 @@ mod tests {
         for (selection, expected) in [
             (Selection::Version("8.60"), covered),
             (current(Some("285.08.55"), Some("8.60")), covered),
+            (current(Some("285.08.25"), Some("8.60")), covered),
             (
                 Selection::Version("new"),
                 "`new` is not a version like 8.51",
