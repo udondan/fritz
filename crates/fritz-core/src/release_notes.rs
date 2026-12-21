@@ -75,17 +75,23 @@ pub enum Error {
 /// [`HOST`], and else derives it from the model. `None` for models without a
 /// known place.
 pub fn path(model: &str, reported: Option<&str>, language: &str) -> Option<String> {
-    let directory = reported.and_then(directory).map(str::to_owned);
-    let directory = directory.or_else(|| {
+    // An empty part would make `//host/…` of the path, the address of another
+    // host.
+    let safe = |directory: &String| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+        let part = |part: &str| !part.is_empty() && !part.contains("..");
+        directory.chars().all(plain) && directory.split('/').all(part)
+    };
+    let derived = || {
         // Some names end with a variant, like `FRITZ!Box 7590 (UI)`.
         let name = model.split(" (").next()?.trim();
         let name = name.replace('!', "").replace(' ', "-").to_lowercase();
         let (_, group) = GROUPS.iter().find(|(start, _)| name.starts_with(start))?;
         Some(format!("{group}/{name}/deutschland/fritz.os"))
-    })?;
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
-    let safe = directory.chars().all(plain) && !directory.contains("..");
-    safe.then(|| format!("/{directory}/info_{language}.txt"))
+    };
+    let reported = reported.and_then(directory).map(str::to_owned);
+    let directory = reported.filter(safe).or_else(|| derived().filter(safe))?;
+    Some(format!("/{directory}/info_{language}.txt"))
 }
 
 /// The directory of an address like
@@ -389,6 +395,9 @@ mod tests {
             "ftp://download.avm.de/a/info_de.txt",
             "http://download.avm.de/a/FRITZ.Box_7520.image",
             "http://download.avm.de",
+            "http://download.avm.de//evil.example/info_de.txt",
+            "http://download.avm.de/info_de.txt",
+            "http://download.avm.de/a/../b/info_de.txt",
             "nothing",
         ] {
             assert_eq!(

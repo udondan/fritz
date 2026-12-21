@@ -173,7 +173,9 @@ impl Source {
             let model = clean(&self.model);
             format!("cannot tell where the release notes of the model `{model}` are")
         })?;
-        let url = server.join(&path)?;
+        // Unlike `join`, this never changes the host.
+        let mut url = server.clone();
+        url.set_path(&path);
         let releases = release_notes::parse(&fetch(&url, timeout).await?);
         let selection = match show {
             Show::Current => Selection::Current {
