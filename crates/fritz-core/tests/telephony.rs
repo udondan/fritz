@@ -138,10 +138,33 @@ async fn reads_the_telephony() {
             model: Some("FRITZ!Fon C5".to_owned()),
             active: false,
             update_available: Some(false),
+            update_result: None,
+            update_info: None,
         }]
     );
     let serialized = serde_json::to_string(&telephony).unwrap();
     assert!(!serialized.contains("user-5"), "no user names");
+}
+
+#[tokio::test]
+async fn reads_the_update_of_a_handset() {
+    let info = "Version 5.39:\n· New: dark mode\n\nVersion 5.38:\n· Fixed: sound";
+    let entry = ok(&[
+        ("NewID", "1"),
+        ("NewActive", "1"),
+        ("NewName", "name-1"),
+        ("NewModel", "FRITZ!Fon C5"),
+        ("NewUpdateAvailable", "1"),
+        ("NewUpdateSuccessful", "failed"),
+        ("NewUpdateInfo", info),
+    ]);
+    let fixture = fixture().with_answer("X_AVM-DE_Dect1", "GetGenericDectEntry", Some(0), entry);
+    let sim = Sim::start(fixture).await.unwrap();
+    let telephony = telephony::telephony(&mut reader(&sim).await).await.unwrap();
+    let handset = &telephony.handsets[0];
+    assert_eq!(handset.update_available, Some(true));
+    assert_eq!(handset.update_result.as_deref(), Some("failed"));
+    assert_eq!(handset.update_info.as_deref(), Some(info));
 }
 
 #[tokio::test]

@@ -7,11 +7,11 @@ use anyhow::Context as _;
 use fritz_core::capabilities::{self, Capabilities};
 use fritz_core::ports::{self, Ports};
 use fritz_core::settings::{self, Settings};
-use fritz_core::telephony::{self, Telephony};
+use fritz_core::telephony::{self, Handset, Telephony};
 
 use crate::context::Context;
 use crate::output::{Format, show};
-use crate::status::{on_off, pairs, reader, table, yes_no};
+use crate::status::{clean, on_off, pairs, reader, table, yes_no};
 
 /// Prints the port forwardings.
 pub(crate) async fn ports(
@@ -60,7 +60,8 @@ pub(crate) async fn telephony(
     show(&telephony, format, out, telephony_tables)
 }
 
-/// A table for each part the device has, with a blank line between them.
+/// A table for each part the device has, and the release notes of the
+/// updates it offers for handsets, with a blank line between them.
 fn telephony_tables(telephony: &Telephony, out: &mut impl Write) -> anyhow::Result<()> {
     let text = |value: &Option<String>| value.clone().unwrap_or_default();
     let mut tables: Vec<(Vec<&str>, Vec<Vec<String>>)> = Vec::new();
@@ -127,7 +128,7 @@ fn telephony_tables(telephony: &Telephony, out: &mut impl Write) -> anyhow::Resu
                     text(&h.name),
                     text(&h.model),
                     yes_no(h.active),
-                    h.update_available.map_or_else(String::new, yes_no),
+                    handset_update(h),
                 ]
             })
             .collect(),
@@ -141,7 +142,25 @@ fn telephony_tables(telephony: &Telephony, out: &mut impl Write) -> anyhow::Resu
         }
         table(&headers, rows.into_iter(), out)?;
     }
+    for handset in &telephony.handsets {
+        let offered = handset.update_available == Some(true);
+        if let Some(info) = handset.update_info.as_ref().filter(|_| offered) {
+            writeln!(out, "\nUpdate of handset {}:", clean(&text(&handset.id)))?;
+            for line in info.lines() {
+                writeln!(out, "{}", clean(line))?;
+            }
+        }
+    }
     Ok(())
+}
+
+/// Whether an update is offered for a handset, and how the last one went.
+fn handset_update(handset: &Handset) -> String {
+    let offered = handset.update_available.map_or_else(String::new, yes_no);
+    match &handset.update_result {
+        Some(result) => format!("{offered} (last {result})").trim_start().to_owned(),
+        None => offered,
+    }
 }
 
 /// Prints the capabilities.
@@ -316,6 +335,39 @@ mod tests {
         assert_eq!(
             text(|out| telephony_tables(&Telephony::default(), out)),
             "No telephony.\n"
+        );
+    }
+
+    #[test]
+    fn prints_the_updates_of_handsets() {
+        let telephony = Telephony {
+            handsets: vec![
+                Handset {
+                    id: Some("1".to_owned()),
+                    active: true,
+                    update_available: Some(true),
+                    update_result: Some("failed".to_owned()),
+                    update_info: Some("Version 5.39:\n· New: \u{1b}[31mred\n".to_owned()),
+                    ..Handset::default()
+                },
+                Handset {
+                    id: Some("2".to_owned()),
+                    update_result: Some("succeeded".to_owned()),
+                    update_info: Some("Version 5.39:".to_owned()),
+                    ..Handset::default()
+                },
+            ],
+            ..Telephony::default()
+        };
+        assert_eq!(
+            text(|out| telephony_tables(&telephony, out)),
+            "HANDSET  NAME  MODEL  ACTIVE  UPDATE\n\
+             1                     yes     yes (last failed)\n\
+             2                     no      (last succeeded)\n\
+             \n\
+             Update of handset 1:\n\
+             Version 5.39:\n\
+             · New: \u{FFFD}[31mred\n"
         );
     }
 

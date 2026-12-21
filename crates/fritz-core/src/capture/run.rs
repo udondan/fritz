@@ -15,7 +15,7 @@ use crate::redact;
 
 /// The getters that return the path of a list document: the action, the
 /// output with the path, and the file the document is stored in.
-const LISTS: [(&str, &str, &str); 3] = [
+const LISTS: [(&str, &str, &str); 4] = [
     (
         "X_AVM-DE_GetHostListPath",
         "NewX_AVM-DE_HostListPath",
@@ -31,6 +31,7 @@ const LISTS: [(&str, &str, &str); 3] = [
         "NewX_AVM-DE_WLANDeviceListPath",
         "wlandevicelist.xml",
     ),
+    ("GetDectListPath", "NewDectListPath", "devicedectlist.xml"),
 ];
 
 /// How a capture runs.
@@ -97,7 +98,7 @@ pub struct Capture {
 /// Calls the getters the plan decided to call, one after the other, and
 /// reports each answer to `progress`. An indexed getter is called with
 /// rising indexes until it fails or [`Options::max_entries`] is reached.
-/// The host, mesh and WLAN client lists are fetched at the paths their
+/// The host, mesh, WLAN client and DECT handset lists are fetched at the paths their
 /// getters return, each once: every wireless network returns the same list
 /// of all clients.
 ///
@@ -395,6 +396,11 @@ mod tests {
         assert_eq!(
             list_path("X_AVM-DE_GetWLANDeviceListPath", wlan),
             Some(("wlandevicelist.xml", "/w".to_owned()))
+        );
+        let dect = |name: &str| (name == "NewDectListPath").then_some("/d");
+        assert_eq!(
+            list_path("GetDectListPath", dect),
+            Some(("devicedectlist.xml", "/d".to_owned()))
         );
         assert_eq!(list_path("X_AVM-DE_GetMeshListPath", out("/x")), None);
         assert_eq!(list_path("GetInfo", out("/x")), None);

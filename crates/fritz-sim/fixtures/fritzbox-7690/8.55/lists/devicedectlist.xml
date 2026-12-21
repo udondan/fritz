@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?> 
+<List>
+<Item>
+<Index>0</Index>
+<Id>1</Id>
+<Active>1</Active>
+<Name>name-1</Name>
+<Model>FRITZ!Fon C5</Model>
+<UpdateAvailable>0</UpdateAvailable>
+<UpdateSuccessful>failed</UpdateSuccessful>
+<UpdateInfo />
+</Item>
+</List>

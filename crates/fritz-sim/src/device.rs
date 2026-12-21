@@ -185,7 +185,7 @@ impl Device {
         }
         if recording.is_none()
             && let Some(answer) = self
-                .host_entry(id, action, arguments)
+                .specific_entry(id, action, arguments)
                 .or_else(|| self.host_filter(id, scpd, action, arguments))
         {
             return answer;
@@ -232,23 +232,28 @@ impl Device {
     /// `GetSpecificHostEntry`, or by IP address,
     /// `X_AVM-DE_GetSpecificHostEntryByIP`, from the recorded entries of
     /// `GetGenericHostEntry`: the entry whose address matches, ignoring
-    /// case, with the values written since, or the error 714. `None` for
-    /// other actions, and without recorded entries.
-    fn host_entry(
+    /// case, with the values written since, or the error 714. In the same
+    /// way the lookup of a DECT handset by ID, `GetSpecificDectEntry`, from
+    /// those of `GetGenericDectEntry`, with the error 402 of the devices.
+    /// `None` for other actions, and without recorded entries.
+    fn specific_entry(
         &self,
         id: &str,
         action: &Action,
         arguments: &[(String, String)],
     ) -> Option<Result<Vec<(String, String)>, Fault>> {
-        let key = match action.name.as_str() {
-            "GetSpecificHostEntry" => "NewMACAddress",
-            "X_AVM-DE_GetSpecificHostEntryByIP" => "NewIPAddress",
+        let (key, generic, unknown) = match action.name.as_str() {
+            "GetSpecificHostEntry" => ("NewMACAddress", "GetGenericHostEntry", NO_SUCH_ENTRY),
+            "X_AVM-DE_GetSpecificHostEntryByIP" => {
+                ("NewIPAddress", "GetGenericHostEntry", NO_SUCH_ENTRY)
+            }
+            "GetSpecificDectEntry" => ("NewID", "GetGenericDectEntry", INVALID_ARGS),
             _ => return None,
         };
         let entries = self
             .fixture
             .recordings
-            .get(&(id.to_owned(), "GetGenericHostEntry".to_owned()))?;
+            .get(&(id.to_owned(), generic.to_owned()))?;
         let (_, wanted) = arguments.iter().find(|(name, _)| name == key)?;
         let found = entries.indexed.values().find_map(|answer| {
             let Answer::Ok(out) = answer else { return None };
@@ -256,7 +261,7 @@ impl Device {
             matches.then_some(out)
         });
         let Some(out) = found else {
-            return Some(Err(Fault::new(NO_SUCH_ENTRY)));
+            return Some(Err(Fault::new(unknown)));
         };
         let outputs = outputs(action).map(|argument| {
             let key = (id.to_owned(), argument.related_state_variable.clone());

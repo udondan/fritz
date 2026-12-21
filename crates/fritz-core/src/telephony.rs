@@ -71,7 +71,14 @@ pub struct Handset {
     pub model: Option<String>,
     /// Whether it is in reach.
     pub active: bool,
+    /// Whether the device offers a firmware update for the handset.
     pub update_available: Option<bool>,
+    /// Whether the last update of the handset worked: `succeeded` or
+    /// `failed`.
+    pub update_result: Option<String>,
+    /// What is new in the offered update: the release notes of the handset,
+    /// several lines of text from the device, the latest version first.
+    pub update_info: Option<String>,
 }
 
 /// Reads the telephony.
@@ -190,6 +197,8 @@ async fn handsets(reader: &mut Reader) -> Result<Vec<Handset>, Error> {
             model: entry.text("NewModel"),
             active: entry.flag("NewActive").unwrap_or_default(),
             update_available: entry.flag("NewUpdateAvailable"),
+            update_result: entry.text("NewUpdateSuccessful").filter(|r| r != "unknown"),
+            update_info: entry.text("NewUpdateInfo"),
         })
         .collect())
 }

@@ -252,6 +252,35 @@ async fn looks_up_hosts_in_the_recorded_entries() {
 }
 
 #[tokio::test]
+async fn looks_up_handsets_and_serves_their_list() {
+    let sim = Sim::start(Fixture::bundled("fritzbox-7690/8.55").unwrap())
+        .await
+        .unwrap();
+    let client = sim.client().build().unwrap();
+    let description = client.description().await.unwrap();
+    let dect = description.service("X_AVM-DE_Dect1").unwrap();
+    let entry = client
+        .call(dect, "GetSpecificDectEntry", &[("NewID", "1")])
+        .await
+        .unwrap();
+    assert_eq!(entry.get("NewModel"), Some("FRITZ!Fon C5"));
+    assert_eq!(entry.get("NewActive"), Some("1"));
+    assert_eq!(entry.get("NewUpdateSuccessful"), Some("unknown"));
+    let error = client
+        .call(dect, "GetSpecificDectEntry", &[("NewID", "9")])
+        .await
+        .unwrap_err();
+    assert_eq!(upnp_code(error), 402);
+
+    let out = client.call(dect, "GetDectListPath", &[]).await.unwrap();
+    let list = client
+        .get(out.get("NewDectListPath").unwrap())
+        .await
+        .unwrap();
+    assert!(list.contains("<Model>FRITZ!Fon C5</Model>"), "{list}");
+}
+
+#[tokio::test]
 async fn answers_the_parental_controls_of_a_host_from_the_host_list() {
     let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fritzbox-7690/8.51");
     let sim = Sim::start(Fixture::load(fixture).unwrap()).await.unwrap();
