@@ -611,7 +611,7 @@ pub fn same_version(a: &str, b: &str) -> bool {
 
 /// The last two numbers of a version, like `(8, 51)` of `285.08.51`.
 /// `None` unless every part of it is a number.
-fn numbers(version: &str) -> Option<(u32, u32)> {
+pub(crate) fn numbers(version: &str) -> Option<(u32, u32)> {
     let parts = version.trim().split('.').map(|p| p.parse().ok());
     let parts: Vec<u32> = parts.collect::<Option<_>>()?;
     match parts[..] {

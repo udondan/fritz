@@ -72,14 +72,19 @@ default.
   authentication and the challenge of the web login keep the password off
   the wire, but everything else can be read and changed by others on the
   network.
-- `fritz` only talks to the device. The one exception is
-  `fritz version --check`, which runs only when asked for (never in
-  `fritz mcp`), asks the GitHub API over HTTPS with the system's root
-  certificates for the latest release, sends nothing but a generic user
-  agent, and downloads nothing else. `fritz firmware check` (and
-  `fritz_firmware` with `check`) asks the device to look for a new version,
-  so the device contacts its update server, as it does on its own for
-  automatic updates.
+- `fritz` only talks to the device, with two exceptions that run only when
+  asked for. Both use HTTPS with the system's root certificates and send
+  nothing about you but a generic user agent:
+  - `fritz version --check` (never in `fritz mcp`) asks the GitHub API for
+    the latest release, and downloads nothing else.
+  - `fritz firmware notes` (and `fritz_firmware_notes` in `fritz mcp`) reads
+    the release notes of FRITZ!OS from `download.avm.de`, which learns the
+    model of the device and the language. An address the device reports is
+    only used if it is on that server, redirects are not followed, and the
+    text is treated as untrusted.
+- `fritz firmware check` (and `fritz_firmware` with `check`) asks the device
+  to look for a new version, so the device contacts its update server, as it
+  does on its own for automatic updates.
 - The call monitor (`fritz calls --watch`) is a stream of the device on TCP
   port 1012, without TLS and without login, which the user turns on. `fritz`
   connects only to the host of the device, sends nothing, parses the lines

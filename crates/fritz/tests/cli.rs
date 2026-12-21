@@ -2791,6 +2791,69 @@ async fn shows_the_firmware() {
     );
 }
 
+/// Runs `fritz firmware notes` with `args` against a FRITZ!Box 7690 with
+/// 8.25 and a fake server of the vendor.
+async fn firmware_notes(args: &[&str]) -> Output {
+    let notes = "Version: FRITZ!OS 8.51\r\n\r\n# New in FRITZ!OS 8.51\r\n- IPv6\r\n\
+                 \r\n# New in FRITZ!OS 8.25\r\n- Mesh \u{fc}ber WLAN\r\n";
+    let notes: Vec<u8> = notes.chars().map(|c| u8::try_from(c).unwrap()).collect();
+    let directory = "/fritzbox/fritzbox-7690/deutschland/fritz.os";
+    let app = Router::new().route(&format!("{directory}/info_de.txt"), get(|| async { notes }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let fixture = fritz_sim::Fixture::load(FIXTURE).unwrap();
+    let sim = fritz_sim::Sim::start(fixture).await.unwrap();
+    let device = sim.url().to_string();
+    let mut all = strings(&["--host", &device, "--user", fritz_sim::USERNAME]);
+    all.extend(strings(&["firmware", "notes"]));
+    all.extend(strings(args));
+    let env = [
+        ("FRITZ_PASSWORD", fritz_sim::PASSWORD),
+        ("FRITZ_NOTES_URL", &url),
+        ("LC_ALL", "de_DE.UTF-8"),
+    ];
+    let env = env.map(|(n, v)| (n.to_owned(), v.to_owned()));
+    fritz_blocking(all, env.into(), "").await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_the_release_notes() {
+    let text = success(&firmware_notes(&["-o", "text"]).await);
+    assert!(
+        text.starts_with("# New in FRITZ!OS 8.25\n- Mesh über WLAN\n\nSource: http://"),
+        "{text}"
+    );
+    let text = success(&firmware_notes(&["-o", "text", "--list"]).await);
+    assert!(text.starts_with("8.51\n8.25 (installed)\n\n"), "{text}");
+    let text = success(&firmware_notes(&["-o", "text", "--all"]).await);
+    assert!(text.contains("- IPv6\n\n# New in"), "{text}");
+
+    let json = success(&firmware_notes(&["-o", "json", "08.51"]).await);
+    let mut notes: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let url = notes.as_object_mut().unwrap().remove("url").unwrap();
+    assert!(url.as_str().unwrap().ends_with("/info_de.txt"), "{url}");
+    assert_eq!(
+        notes,
+        serde_json::json!({
+            "model": "FRITZ!Box 7690",
+            "installed": "285.08.25",
+            "offered": null,
+            "language": "de",
+            "releases": [{ "version": "8.51", "text": "# New in FRITZ!OS 8.51\n- IPv6" }],
+        })
+    );
+
+    let error = failure(&firmware_notes(&["8.40"]).await);
+    assert!(
+        error.contains("do not cover 8.40, only 8.51, 8.25"),
+        "{error}"
+    );
+    let error = failure(&firmware_notes(&["--lang", "en"]).await);
+    assert!(error.contains("info_en.txt"), "{error}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn checks_for_a_new_firmware_version() {
     let fixture = fritz_sim::Fixture::load(FIXTURE).unwrap();

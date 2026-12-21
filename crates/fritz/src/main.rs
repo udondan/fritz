@@ -19,6 +19,7 @@ mod dsl;
 mod interfaces;
 mod logging;
 mod mcp;
+mod notes;
 mod output;
 mod personal;
 mod qr;
@@ -33,6 +34,7 @@ mod traffic;
 mod update;
 mod version;
 mod watch;
+mod web;
 
 use std::io::{self, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -373,6 +375,12 @@ enum FirmwareCommand {
     /// finish its check; the state is `unknown` if it has not by then.
     /// The check is logged in the audit log.
     Check(change::StateDir),
+    /// Show what changed in FRITZ!OS: the release notes of the vendor.
+    ///
+    /// Without a version, those of the offered update, or of the installed
+    /// version if there is none. Asks download.avm.de for the file of the
+    /// model of the device and sends nothing else.
+    Notes(notes::NotesArgs),
     /// Install the firmware update the device offers, and wait until it runs
     /// it.
     ///
@@ -678,6 +686,7 @@ async fn firmware(
         Some(FirmwareCommand::Check(state)) => {
             status::firmware(context, Some(state), format, out).await
         }
+        Some(FirmwareCommand::Notes(args)) => notes::run(context, args, format, out).await,
         Some(FirmwareCommand::Update(args)) => {
             update::run(context, args, format, out, &mut io::stderr()).await
         }
