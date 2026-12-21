@@ -212,7 +212,7 @@ async fn times_out_when_the_device_does_not_come_back() {
     let reboot = changer.reboot(&plan.token).await.unwrap();
     let wait = Wait {
         interval: Duration::from_millis(10),
-        budget: Duration::from_millis(100),
+        budget: Duration::from_secs(1),
     };
     let mut seen = Vec::new();
     let report = changer
@@ -230,12 +230,16 @@ async fn times_out_when_the_device_does_not_restart() {
     let mut changer = setup.changer(CRITICAL);
     let plan = changer.plan_reboot().await.unwrap();
     let reboot = changer.reboot(&plan.token).await.unwrap();
+    // A read gets an interval at least, so the last one is not cut short.
     let wait = Wait {
-        interval: Duration::from_millis(10),
-        budget: Duration::from_millis(50),
+        interval: Duration::from_millis(500),
+        budget: Duration::from_millis(1250),
     };
-    let report = changer.wait(&reboot, wait, |_| {}).await.unwrap();
+    let mut seen = Vec::new();
+    let report = changer.wait(&reboot, wait, |s| seen.push(s)).await.unwrap();
     assert_eq!(report.outcome, State::Timeout);
+    // It never stopped answering, also not at the end.
+    assert_eq!(seen, []);
 }
 
 #[tokio::test]
