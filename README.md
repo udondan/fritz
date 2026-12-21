@@ -1210,16 +1210,16 @@ restart was sent. Then the device may or may not restart. `fritz reboot`
 never sends the restart again on its own, and exits with an error after
 `timeout` and `unknown`.
 
-`fritz firmware update` installs the firmware update the device offers, as
-the critical change `UserInterface:X_AVM-DE_DoUpdate`. The plan shows the
-installed and the offered version, what automatic updates do, whether the
-internet provider may install updates, what the update takes down and what to
-make sure of first: a current backup of the configuration, stable power, a
-wired connection and a time when nobody needs the network. There is no plan if the offer is not newer than the installed
-version, is not a release build, or either version is missing or cannot be
-compared. The update needs the token and the offered version of the plan
-(`--expect`), and is only sent while the device still offers exactly that
-version:
+`fritz firmware update` installs the firmware update the device offers, as the
+critical change `UserInterface:X_AVM-DE_DoUpdate`. The plan shows the installed
+and the offered version, what automatic updates do, whether the internet
+provider may install updates, what the update takes down and what to make sure
+of first: a current backup of the configuration, stable power, a wired
+connection and a time when nobody needs the network. There is no plan if the
+offer is not newer than the installed version, is not a release build, or
+either version is missing or cannot be compared. The update needs the token and
+the offered version of the plan (`--expect`), and is only sent while the device
+still offers exactly that version:
 
 ```sh
 export FRITZ_ALLOW_WRITE=1 FRITZ_ALLOW_CRITICAL=1
