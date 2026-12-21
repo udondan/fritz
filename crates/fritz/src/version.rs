@@ -7,20 +7,18 @@
 //! else. The release notes are untrusted text.
 
 use std::io::Write;
-use std::net::IpAddr;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
 use reqwest::Url;
-use reqwest::header::{ACCEPT, USER_AGENT};
-use rustls::ClientConfig;
-use rustls_platform_verifier::BuilderVerifierExt;
+use reqwest::header::ACCEPT;
+use reqwest::redirect::Policy;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::output::{self, Format};
 use crate::status;
+use crate::web::{self, TIMEOUT};
 
 /// The exit code of `fritz version --check` when a newer version exists.
 pub(crate) const NEWER: i32 = 10;
@@ -34,8 +32,6 @@ const RELEASES_URL: &str = "https://api.github.com/repos/udondan/fritz/releases?
 /// The tags of the releases of the binary. The library crates of the
 /// repository have their own tags, like `tr064-v0.1.1`.
 const TAG_PREFIX: &str = "fritz-v";
-
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The most lines of the release notes to show.
 const NOTES: usize = 5;
@@ -135,28 +131,9 @@ fn pairs(report: &Report) -> Vec<(&'static str, Option<String>)> {
     pairs
 }
 
-/// The releases URL: the one of GitHub, or the one given. Plain HTTP only to
-/// loopback addresses, so that the answer cannot be changed on the way.
+/// The releases URL: the one of GitHub, or the one given.
 fn releases_url(given: Option<&str>) -> anyhow::Result<Url> {
-    let Some(given) = given else {
-        return Ok(Url::parse(RELEASES_URL).expect("a valid URL"));
-    };
-    let url = Url::parse(given).with_context(|| format!("{ENV_RELEASES_URL} is not a URL"))?;
-    match url.scheme() {
-        "https" => Ok(url),
-        "http" if is_loopback(&url) => Ok(url),
-        _ => bail!("{ENV_RELEASES_URL} must be an https URL, or http to a loopback address"),
-    }
-}
-
-fn is_loopback(url: &Url) -> bool {
-    let host = url.host_str().unwrap_or_default();
-    host == "localhost"
-        || host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .parse::<IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+    web::url(ENV_RELEASES_URL, given, RELEASES_URL)
 }
 
 /// Asks for the releases and returns the latest of `fritz`, ignoring drafts,
@@ -192,14 +169,12 @@ fn notes(body: &str) -> Vec<String> {
 }
 
 async fn fetch(url: &Url, timeout: Duration) -> anyhow::Result<Vec<Release>> {
-    let response = client(url, timeout)?
+    let response = web::client(url, timeout, Policy::default())?
         .get(url.clone())
-        // GitHub needs a user agent. It names the program and nothing else.
-        .header(USER_AGENT, "fritz")
         .header(ACCEPT, "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| request_error(&e, timeout))?;
+        .map_err(|e| web::error("GitHub", &e, timeout))?;
     let status = response.status();
     if !status.is_success() {
         bail!("GitHub answered with {status}");
@@ -207,37 +182,8 @@ async fn fetch(url: &Url, timeout: Duration) -> anyhow::Result<Vec<Release>> {
     let body = response
         .bytes()
         .await
-        .map_err(|e| request_error(&e, timeout))?;
+        .map_err(|e| web::error("GitHub", &e, timeout))?;
     serde_json::from_slice(&body).context("cannot understand the answer of GitHub")
-}
-
-fn request_error(error: &reqwest::Error, timeout: Duration) -> anyhow::Error {
-    if error.is_timeout() {
-        anyhow::anyhow!(
-            "GitHub did not answer within {} seconds",
-            timeout.as_secs_f32()
-        )
-    } else {
-        anyhow::anyhow!("cannot reach GitHub, are you offline? ({error})")
-    }
-}
-
-/// An HTTP client that trusts the roots of the system and takes the proxy
-/// from `HTTPS_PROXY`, except for loopback addresses.
-fn client(url: &Url, timeout: Duration) -> anyhow::Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
-        .timeout(timeout)
-        .https_only(url.scheme() == "https");
-    if is_loopback(url) {
-        builder = builder.no_proxy();
-    }
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .and_then(BuilderVerifierExt::with_platform_verifier)
-        .map(|tls| builder.tls_backend_preconfigured(tls.with_no_client_auth()))
-        .map_err(anyhow::Error::from)
-        .and_then(|builder| builder.build().map_err(anyhow::Error::from))
 }
 
 #[cfg(test)]
@@ -378,26 +324,9 @@ mod tests {
     }
 
     #[test]
-    fn sets_up_https_clients_without_connecting() {
-        let url = releases_url(None).unwrap();
-        assert!(client(&url, TIMEOUT).is_ok());
-    }
-
-    #[test]
-    fn allows_plain_http_only_to_loopback() {
+    fn asks_github_unless_told_otherwise() {
         assert_eq!(releases_url(None).unwrap().as_str(), RELEASES_URL);
-        for allowed in [
-            "https://example.com/releases",
-            "http://127.0.0.1:1/releases",
-            "http://[::1]:1/releases",
-            "http://localhost:1/releases",
-        ] {
-            assert!(releases_url(Some(allowed)).is_ok(), "{allowed}");
-        }
-        for refused in ["http://example.com/releases", "ftp://127.0.0.1/", "nothing"] {
-            assert!(releases_url(Some(refused)).is_err(), "{refused}");
-        }
-        assert!(!is_loopback(&Url::parse("file:///tmp").unwrap()));
+        assert!(releases_url(Some("http://example.com/releases")).is_err());
     }
 
     #[test]

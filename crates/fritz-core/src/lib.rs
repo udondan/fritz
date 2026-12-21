@@ -34,6 +34,7 @@ pub mod ports;
 pub mod powerline;
 pub mod read;
 pub mod redact;
+pub mod release_notes;
 pub mod scenario;
 pub mod secrets;
 pub mod session;

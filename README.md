@@ -317,6 +317,26 @@ versions:
 
 With both off, security updates wait until you install them.
 
+`fritz firmware notes` shows what changed: the release notes the vendor
+publishes for the model of your device. Without a version, these are the notes
+of all versions the offered update brings, or of the installed version if no
+update is offered:
+
+```sh
+fritz firmware notes             # the offered update, or the installed version
+fritz firmware notes 8.51        # one version, older ones too
+fritz firmware notes --list      # the versions the release notes cover
+fritz firmware notes --all       # everything
+fritz firmware notes --lang en   # `de` or `en`
+```
+
+The language follows `LC_ALL`, `LC_MESSAGES` and `LANG`, or else the setting of
+the operating system: German, or English for every other language. How far back
+the notes go differs between models and languages. The request goes to
+`download.avm.de` over HTTPS and tells it the model and the language, nothing
+else; like `fritz version --check`, it uses the root certificates of the system
+and the proxy in `HTTPS_PROXY`.
+
 ### Hosts and mesh
 
 `fritz hosts` lists every device the box knows, `--active` only those
@@ -1110,6 +1130,7 @@ claude mcp add fritz -- fritz --host 192.168.178.1 --user agent mcp
 | `fritz_overview`        | Model, firmware, uptime, connection, rights, `system` load  |
 | `fritz_internet`        | Internet connection, DNS, rates, DSL line, `dsl_details`    |
 | `fritz_firmware`        | Installed and offered firmware, auto update, updates by the provider, last update; `check` asks the device to look for a new version first |
+| `fritz_firmware_notes`  | Release notes of the offered or installed version, or of one by `version`; `list` shows which are covered; asks `download.avm.de` |
 | `fritz_wlan`            | Wireless networks, guest network, `clients`, `details`      |
 | `fritz_interfaces`      | LAN and WLAN counters of bytes, packets, errors; LAN ports  |
 | `fritz_traffic`         | WAN rates, utilization, totals; averages: `sample_seconds`  |

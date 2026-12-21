@@ -324,6 +324,33 @@ async fn reads_the_internet_and_the_firmware() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn reads_the_release_notes() {
+    let file = "# FRITZ!OS 8.51\n- IPv6\n\n# FRITZ!OS 8.25\n- Mesh\n";
+    let path = "/fritzbox/fritzbox-7690/deutschland/fritz.os/info_en.txt";
+    let app = axum::Router::new().route(path, axum::routing::get(move || async move { file }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let sim = sim().await;
+    let vars = [("FRITZ_NOTES_URL", url.as_str()), ("LC_ALL", "en_US.UTF-8")];
+    let client = connect_env(&sim, &[], &vars).await;
+
+    let tool = "fritz_firmware_notes";
+    let notes = success(&client, tool, json!({})).await;
+    let installed = json!([{"version": "8.25", "text": "# FRITZ!OS 8.25\n- Mesh"}]);
+    assert_eq!(notes["releases"], installed, "{notes}");
+    let notes = success(&client, tool, json!({"list": true})).await;
+    let versions = json!([{"version": "8.51"}, {"version": "8.25"}]);
+    assert_eq!(notes["releases"], versions, "{notes}");
+    let notes = success(&client, tool, json!({"version": "8.51", "language": "en"})).await;
+    assert_eq!(notes["releases"][0]["version"], "8.51", "{notes}");
+    let error = failure(&client, tool, json!({"version": "8.51", "list": true})).await;
+    let message = error["error"].as_str().unwrap();
+    assert!(message.contains("either `version` or `list`"), "{error}");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn reads_the_traffic() {
     let sim = sim().await;
     let variable = "TotalBytesSent";
