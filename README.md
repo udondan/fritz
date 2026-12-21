@@ -722,7 +722,11 @@ ANSWERING MACHINE  NAME  ENABLED
 0                  Home  no
 
 HANDSET  NAME     MODEL         ACTIVE  UPDATE
-1        Kitchen  FRITZ!Fon C5  no      no
+1        Kitchen  FRITZ!Fon C5  yes     yes
+
+Update of handset 1:
+Version 5.39:
+· Neu: Dunkelmodus auch im einfachen Modus verfügbar
 
 $ fritz capabilities
 Features    dsl, wlan, hosts, port_forwarding, upnp, parental_controls, telephony, dect, smarthome, myfritz
