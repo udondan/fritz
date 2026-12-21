@@ -438,6 +438,37 @@ async fn comes_back_as_the_device_with_the_new_firmware() {
     assert!(runs_8_51(&setup.sim).await);
 }
 
+/// The same device again, from FRITZ!OS 8.51 to 8.55.
+#[tokio::test]
+async fn comes_back_as_the_device_with_the_next_firmware() {
+    let fixture = Fixture::bundled("fritzbox-7690/8.51").unwrap().with_answer(
+        "UserInterface1",
+        "GetInfo",
+        None,
+        offering("8.55", "Stopped"),
+    );
+    let setup = Setup::with(fixture).await;
+    setup.sim.inject(Injection::Update {
+        installed: None,
+        installing: 1,
+        down: 2,
+        error: false,
+        serial: None,
+        model: None,
+        certificate: false,
+        state: Some("Stopped".to_owned()),
+        fixture: Some("fritzbox-7690/8.55".to_owned()),
+    });
+    let mut changer = setup.changer(CRITICAL);
+    let plan = changer.plan_update().await.unwrap();
+    let update = changer.update(&plan.token, "8.55").await.unwrap();
+    let report = changer.wait_update(&update, FAST, |_| {}).await.unwrap();
+    assert_eq!(report.outcome, State::Updated, "{report:?}");
+    assert_eq!(report.device, setup.identity);
+    assert_eq!(report.installed.as_deref(), Some("285.08.55"));
+    assert_eq!(setup.sent(), 1);
+}
+
 #[tokio::test]
 async fn replays_the_update_of_the_device_with_its_new_certificate() {
     let setup = Setup::offered_https().await;

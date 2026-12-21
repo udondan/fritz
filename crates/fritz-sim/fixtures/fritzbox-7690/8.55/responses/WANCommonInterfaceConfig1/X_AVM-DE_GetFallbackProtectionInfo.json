@@ -1,0 +1,11 @@
+{
+  "out": {
+    "NewX_AVM-DE_FallbackActive": "0",
+    "NewX_AVM-DE_FallbackDowntime": "180",
+    "NewX_AVM-DE_FallbackMode": "off",
+    "NewX_AVM-DE_FallbackReverttime": "1800",
+    "NewX_AVM-DE_PrimaryAccess": "dsl",
+    "NewX_AVM-DE_SecondaryAccess": "usb"
+  },
+  "status": "ok"
+}

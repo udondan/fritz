@@ -1,0 +1,11 @@
+{
+  "out": {
+    "NewX_AVM-DE_AutoUpdateMode": "notify",
+    "NewX_AVM-DE_CurrentFwVersion": "285.08.55",
+    "NewX_AVM-DE_LastFwVersion": "285.08.51,138145",
+    "NewX_AVM-DE_LastInfoUrl": "",
+    "NewX_AVM-DE_UpdateSuccessful": "succeeded",
+    "NewX_AVM-DE_UpdateTime": "2026-12-21T02:22:15+01:00"
+  },
+  "status": "ok"
+}
