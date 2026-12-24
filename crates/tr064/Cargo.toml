@@ -28,7 +28,7 @@ workspace = true
 [dev-dependencies]
 axum = "=0.8.9"
 rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
-tokio = { version = "=1.54.2", features = ["io-util", "macros", "net", "rt-multi-thread"] }
+tokio = { version = "=1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tracing = { version = "=0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "std"] }
