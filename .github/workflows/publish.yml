@@ -17,7 +17,7 @@ name: Publish
 # the version in the MCP Registry and an unchanged Homebrew formula. For a
 # release that is published already, the binaries are taken from the release
 # instead of being built again, nothing is attached or signed, and only the
-# Docker Hub description is set again.
+# Docker Hub description is set again, from DOCKERHUB.md of main.
 #
 # Pull requests that change the release build everything without uploading,
 # publishing or signing anything. The workflow runs on every pull request, so
@@ -462,9 +462,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      # The page comes from the workflow's own revision, not from the tag: the
+      # tag on a tag push, main on a run started by hand. Tags before
+      # fritz-v0.2.9 have no DOCKERHUB.md.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
+          sparse-checkout: DOCKERHUB.md
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
