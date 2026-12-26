@@ -39,9 +39,10 @@ defaults:
     shell: bash
 
 jobs:
-  # Whether a pull request changes the release.
+  # Whether a pull request changes the release. It runs for tags too, with no
+  # output: a skipped job would also skip the jobs that need its dependents,
+  # like checksums and docker.
   changes:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -51,6 +52,7 @@ jobs:
       release: ${{ steps.filter.outputs.release }}
     steps:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
         id: filter
         with:
           filters: |
@@ -108,10 +110,7 @@ jobs:
   binaries:
     name: Binary ${{ matrix.target }}
     needs: changes
-    # changes is skipped for tags.
-    if: >-
-      !cancelled()
-      && (needs.changes.outputs.release == 'true' || startsWith(github.ref_name, 'fritz-v'))
+    if: needs.changes.outputs.release == 'true' || startsWith(github.ref_name, 'fritz-v')
     strategy:
       fail-fast: false
       matrix:
