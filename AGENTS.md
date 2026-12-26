@@ -49,3 +49,13 @@ Cargo workspace:
   repository), `fritz fixture anonymize` and `fritz fixture check`; see
   CONTRIBUTING.md. Raw captures are personal and never go into the
   repository.
+
+## Documentation
+
+- When a change touches what the docs describe, update every document that
+  describes it in the same change: README.md, SECURITY.md,
+  skills/fritz/SKILL.md and DOCKERHUB.md (see CONTRIBUTING.md).
+- DOCKERHUB.md is the page on Docker Hub, set by the publish workflow on
+  every release. Keep its quick start, variables, MCP tools and tags in step
+  with the README. Docker Hub takes at most 25,000 bytes, and every link must
+  be an absolute URL.
