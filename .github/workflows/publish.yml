@@ -362,6 +362,8 @@ jobs:
         if: steps.existing.outputs.digest == ''
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
+          # Labels from the checkout, which is the tag when started by hand.
+          context: git
           images: udondan/fritz
           flavor: latest=false
           tags: |
@@ -492,11 +494,13 @@ jobs:
       - crates
       - checksums
       - docker
+      - docker-description
     if: >-
       !cancelled() && github.event_name != 'pull_request'
       && needs.crates.result == 'success'
       && (startsWith(inputs.tag || github.ref_name, 'fritz-v')
           && needs.checksums.result == 'success' && needs.docker.result == 'success'
+          && needs.docker-description.result == 'success'
         || !startsWith(inputs.tag || github.ref_name, 'fritz-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
