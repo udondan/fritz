@@ -13,7 +13,11 @@ name: Publish
 #
 # A run can be started by hand for an existing tag (input "tag"), with the
 # workflow of main: it finishes a release whose run failed. Every step skips
-# what is published already: crates on crates.io and the image on Docker Hub.
+# what is published already: crates on crates.io, the image on Docker Hub,
+# the version in the MCP Registry and an unchanged Homebrew formula. For a
+# release that is published already, the binaries are taken from the release
+# instead of being built again, nothing is attached or signed, and only the
+# Docker Hub description is set again.
 #
 # Pull requests that change the release build everything without uploading,
 # publishing or signing anything. The workflow runs on every pull request, so
@@ -60,6 +64,7 @@ jobs:
       pull-requests: read # paths-filter lists the files of the pull request via the API
     outputs:
       release: ${{ steps.filter.outputs.release }}
+      published: ${{ steps.release.outputs.published }}
     steps:
       - name: Check the tag
         if: github.event_name == 'workflow_dispatch'
@@ -71,6 +76,20 @@ jobs:
             exit 1
           fi
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent
+
+      # A published release is immutable: its assets are final. A draft, or a
+      # release that isn't there, still takes them.
+      - name: Check whether the release is published
+        id: release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo true)
+          if [[ $draft == false ]]; then
+            echo "::notice::Release $TAG is published already; its assets are used as they are."
+            echo "published=true" >>"$GITHUB_OUTPUT"
+          fi
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -164,6 +183,8 @@ jobs:
       contents: write # attach the archive to the draft release
     env:
       TARGET: ${{ matrix.target }}
+      # The archives of a published release are final and taken from it.
+      PUBLISHED: ${{ needs.changes.outputs.published == 'true' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -171,6 +192,7 @@ jobs:
           persist-credentials: false
 
       - name: Install the toolchain
+        if: env.PUBLISHED != 'true'
         run: |
           rustup update stable
           rustup default stable
@@ -178,18 +200,19 @@ jobs:
 
       # Builds the musl binaries in a container with the C toolchain aws-lc-rs needs.
       - name: Install cross
-        if: matrix.cross
+        if: matrix.cross && env.PUBLISHED != 'true'
         uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cross
 
       - name: Build
+        if: env.PUBLISHED != 'true'
         env:
           CARGO: ${{ matrix.cross && 'cross' || 'cargo' }}
         run: $CARGO build --release --locked -p fritz --target "$TARGET"
 
       - name: Run the binary
-        if: matrix.runs
+        if: matrix.runs && env.PUBLISHED != 'true'
         run: |
           bin=target/$TARGET/release/fritz
           [[ -f $bin.exe ]] && bin=$bin.exe
@@ -199,6 +222,7 @@ jobs:
       # The scripts are the same for every target. Binaries that cannot run
       # here leave them to a build for the runner.
       - name: Generate the completion scripts
+        if: env.PUBLISHED != 'true'
         env:
           RUNS: ${{ matrix.runs }}
         run: |
@@ -220,11 +244,19 @@ jobs:
 
       - name: Pack
         id: pack
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=${TAG#fritz-v}
           version=${version:-0.0.0}
           name="fritz-$version-$TARGET"
           mkdir -p dist
+          if [[ $PUBLISHED == true ]]; then
+            ext=$([[ $TARGET == *windows* ]] && echo zip || echo tar.gz)
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name.$ext" --dir dist
+            echo "archive=dist/$name.$ext" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           cp LICENSE README.md "target/$TARGET/release/"
           cd "target/$TARGET/release"
           if [[ $TARGET == *windows* ]]; then
@@ -242,7 +274,7 @@ jobs:
           if-no-files-found: error
 
       - name: Attach to the draft release
-        if: env.TAG != ''
+        if: env.TAG != '' && env.PUBLISHED != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ARCHIVE: ${{ steps.pack.outputs.archive }}
@@ -255,11 +287,15 @@ jobs:
 
   checksums:
     name: Checksums
-    needs: binaries
+    needs:
+      - changes
+      - binaries
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write # attach the checksums to the draft release
+    env:
+      PUBLISHED: ${{ needs.changes.outputs.published == 'true' }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -274,8 +310,17 @@ jobs:
           cat SHA256SUMS.txt
           [[ $(wc -l <SHA256SUMS.txt) == 5 ]]
 
+      # The archives came from the release, so its signed checksums must match.
+      - name: Compare with the published checksums
+        if: env.PUBLISHED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --output published.txt
+          diff published.txt dist/SHA256SUMS.txt
+
       - name: Sign the checksums
-        if: env.TAG != ''
+        if: env.TAG != '' && env.PUBLISHED != 'true'
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
@@ -288,7 +333,7 @@ jobs:
           gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
 
       - name: Attach to the draft release
-        if: env.TAG != ''
+        if: env.TAG != '' && env.PUBLISHED != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" dist/SHA256SUMS.txt dist/SHA256SUMS.txt.asc --clobber --repo "$GITHUB_REPOSITORY"
@@ -298,12 +343,16 @@ jobs:
   # uses an access token.
   docker:
     name: Docker
-    needs: binaries
+    needs:
+      - changes
+      - binaries
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       id-token: write # keyless cosign signature
+    env:
+      PUBLISHED: ${{ needs.changes.outputs.published == 'true' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -385,9 +434,10 @@ jobs:
           sbom: true
 
       # Keyless: the signature names this workflow as signer, via GitHub OIDC
-      # and the public Sigstore log. Signing the digest covers all tags.
+      # and the public Sigstore log. Signing the digest covers all tags. The
+      # image of a published release was signed before it was published.
       - name: Sign the image
-        if: env.TAG != ''
+        if: env.TAG != '' && (env.PUBLISHED != 'true' || steps.existing.outputs.digest == '')
         env:
           DIGEST: ${{ steps.existing.outputs.digest || steps.push.outputs.digest }}
         run: cosign sign --yes "udondan/fritz@${DIGEST}"
@@ -480,10 +530,32 @@ jobs:
             crates/fritz/server.json >server.json
           cat server.json
 
+      # Versions in the MCP Registry can't be published twice.
+      - name: Look for the version in the MCP Registry
+        id: listed
+        run: |
+          name=$(jq -r .name server.json)
+          version=$(jq -r .version server.json)
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            "https://registry.modelcontextprotocol.io/v0.1/servers/${name/\//%2F}/versions/$version")
+          case $status in
+            200)
+              echo "::notice::$name $version is listed already, publishing is skipped."
+              echo "listed=true" >>"$GITHUB_OUTPUT"
+              ;;
+            404) ;;
+            *)
+              echo "::error::The MCP Registry answered $status."
+              exit 1
+              ;;
+          esac
+
       - name: Log in to the MCP Registry
+        if: steps.listed.outputs.listed != 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish to the MCP Registry
+        if: steps.listed.outputs.listed != 'true'
         run: ./mcp-publisher publish server.json
 
   # Publishes the draft release once everything is attached. Only fritz
@@ -511,7 +583,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LATEST: ${{ startsWith(inputs.tag || github.ref_name, 'fritz-v') }}
-        run: gh release edit "$TAG" --draft=false --latest="$LATEST" --repo "$GITHUB_REPOSITORY"
+        run: |
+          if [[ $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) != true ]]; then
+            echo "::notice::Release $TAG is published already."
+            exit 0
+          fi
+          gh release edit "$TAG" --draft=false --latest="$LATEST" --repo "$GITHUB_REPOSITORY"
 
   # The formula points to the archives of the published release. Pull
   # requests print the formula without pushing it.
@@ -555,6 +632,10 @@ jobs:
           cat tap/fritz.rb
           cd tap
           git add fritz.rb
+          if git diff --cached --quiet; then
+            echo "::notice::The formula of fritz ${version:-0.0.0} is unchanged."
+            exit 0
+          fi
           git -c user.name=udondan -c user.email=6443408+udondan@users.noreply.github.com \
             commit -m "fritz ${version:-0.0.0}"
           if [[ -n $TAG ]]; then
