@@ -120,8 +120,10 @@ against `fritz-sim`.
 
 Keep these in step with the code they describe: the README (commands, MCP
 tools, settings, environment variables), [SECURITY.md](SECURITY.md) (every
-check of the security model) and the agent skill in
-[skills/fritz/SKILL.md](skills/fritz/SKILL.md).
+check of the security model), the agent skill in
+[skills/fritz/SKILL.md](skills/fritz/SKILL.md) and the Docker Hub page in
+[DOCKERHUB.md](DOCKERHUB.md) (quick start, variables, MCP tools; at most
+25,000 bytes, absolute links only).
 
 ## Bug reports
 
