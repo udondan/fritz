@@ -11,6 +11,10 @@ name: Publish
 #   Docker image, lists it in the MCP Registry and updates the Homebrew
 #   formula.
 #
+# A run can be started by hand for an existing tag (input "tag"), with the
+# workflow of main: it finishes a release whose run failed. Every step skips
+# what is published already: crates on crates.io and the image on Docker Hub.
+#
 # Pull requests that change the release build everything without uploading,
 # publishing or signing anything. The workflow runs on every pull request, so
 # its job "release build" always reports and can be a required check; without
@@ -26,13 +30,19 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release to finish, e.g. fritz-v1.2.3
+        required: true
+        type: string
 
 permissions: {}
 
 env:
   CARGO_TERM_COLOR: always
   # Empty for pull requests: nothing is uploaded or published then.
-  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+  TAG: ${{ github.event_name != 'pull_request' && (inputs.tag || github.ref_name) || '' }}
 
 defaults:
   run:
@@ -51,6 +61,16 @@ jobs:
     outputs:
       release: ${{ steps.filter.outputs.release }}
     steps:
+      - name: Check the tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! $TAG =~ ^(tr064|fritz|fritz-core|fritz-sim)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a release tag."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -66,7 +86,8 @@ jobs:
   # crates-io (Trusted Publishing), so no token is stored in the repository.
   crates:
     name: crates.io
-    if: github.ref_type == 'tag'
+    needs: changes
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -78,6 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - run: rustup update stable && rustup default stable
@@ -101,6 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - run: rustup update stable && rustup default stable
@@ -110,7 +133,7 @@ jobs:
   binaries:
     name: Binary ${{ matrix.target }}
     needs: changes
-    if: needs.changes.outputs.release == 'true' || startsWith(github.ref_name, 'fritz-v')
+    if: needs.changes.outputs.release == 'true' || startsWith(inputs.tag || github.ref_name, 'fritz-v')
     strategy:
       fail-fast: false
       matrix:
@@ -144,6 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - name: Install the toolchain
@@ -283,6 +307,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - uses: actions/download-artifact@v8
@@ -311,23 +336,49 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # Tag fritz-v1.2.3 → 1.2.3, 1.2 and latest.
+      - name: Version of the image
+        id: version
+        if: env.TAG != ''
+        run: |
+          version=${TAG#fritz-v}
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "minor=${version%.*}" >>"$GITHUB_OUTPUT"
+
+      # Version tags on Docker Hub are immutable. When a run is repeated after
+      # the push, the image is taken as it is and only signed and run again.
+      - name: Look for the image on Docker Hub
+        id: existing
+        if: env.TAG != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if manifest=$(docker buildx imagetools inspect "udondan/fritz:$VERSION" --format '{{json .Manifest}}' 2>/dev/null); then
+            digest=$(jq -r .digest <<<"$manifest")
+            echo "::notice::udondan/fritz:$VERSION exists already ($digest), the push is skipped."
+            echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          fi
+
       - id: meta
+        if: steps.existing.outputs.digest == ''
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
+          # Labels from the checkout, which is the tag when started by hand.
+          context: git
           images: udondan/fritz
           flavor: latest=false
           tags: |
-            type=match,pattern=fritz-v(\d+\.\d+\.\d+),group=1
-            type=match,pattern=fritz-v(\d+\.\d+)\.\d+,group=1
-            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ env.TAG != '' }}
+            type=raw,value=${{ steps.version.outputs.minor }},enable=${{ env.TAG != '' }}
+            type=raw,value=latest,enable=${{ env.TAG != '' }}
 
       - id: push
+        if: steps.existing.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: BINARY=prebuilt
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.ref_type == 'tag' }}
+          push: ${{ env.TAG != '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: mode=max
@@ -338,23 +389,35 @@ jobs:
       - name: Sign the image
         if: env.TAG != ''
         env:
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.existing.outputs.digest || steps.push.outputs.digest }}
         run: cosign sign --yes "udondan/fritz@${DIGEST}"
 
       - name: Run the image on both platforms
         if: env.TAG != ''
         env:
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.existing.outputs.digest || steps.push.outputs.digest }}
         run: |
           for platform in linux/amd64 linux/arm64; do
             docker run --rm --platform "$platform" "udondan/fritz@${DIGEST}" --version
           done
 
-      # The README is larger than the 25,000 bytes Docker Hub allows, so the
-      # page has its own file. Needs a token with the Read, Write, Delete scope.
-      - name: Update the Docker Hub description
-        if: env.TAG != ''
-        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+  # The README is larger than the 25,000 bytes Docker Hub allows, so the page
+  # has its own file. Needs a token with the Read, Write, Delete scope.
+  docker-description:
+    name: Docker Hub description
+    needs: docker
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -369,7 +432,7 @@ jobs:
   mcp-registry:
     name: MCP Registry
     needs: docker
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'fritz-v')
+    if: github.event_name != 'pull_request' && startsWith(inputs.tag || github.ref_name, 'fritz-v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -380,6 +443,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -430,12 +494,14 @@ jobs:
       - crates
       - checksums
       - docker
+      - docker-description
     if: >-
-      !cancelled() && github.ref_type == 'tag'
+      !cancelled() && github.event_name != 'pull_request'
       && needs.crates.result == 'success'
-      && (startsWith(github.ref_name, 'fritz-v')
+      && (startsWith(inputs.tag || github.ref_name, 'fritz-v')
           && needs.checksums.result == 'success' && needs.docker.result == 'success'
-        || !startsWith(github.ref_name, 'fritz-v'))
+          && needs.docker-description.result == 'success'
+        || !startsWith(inputs.tag || github.ref_name, 'fritz-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -444,7 +510,7 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          LATEST: ${{ startsWith(github.ref_name, 'fritz-v') }}
+          LATEST: ${{ startsWith(inputs.tag || github.ref_name, 'fritz-v') }}
         run: gh release edit "$TAG" --draft=false --latest="$LATEST" --repo "$GITHUB_REPOSITORY"
 
   # The formula points to the archives of the published release. Pull
@@ -464,6 +530,7 @@ jobs:
       # The fritz scripts, from this commit.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
           path: fritz
 
@@ -472,7 +539,7 @@ jobs:
       - uses: actions/checkout@v7
         with: # zizmor: ignore[artipacked] pushes the formula to the tap repository
           repository: udondan/homebrew-software
-          token: ${{ github.ref_type == 'tag' && secrets.OVERRIDE_TOKEN || github.token }}
+          token: ${{ github.event_name != 'pull_request' && secrets.OVERRIDE_TOKEN || github.token }}
           path: tap
 
       - uses: actions/download-artifact@v8
