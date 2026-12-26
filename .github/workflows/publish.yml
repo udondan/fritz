@@ -12,7 +12,9 @@ name: Publish
 #   formula.
 #
 # Pull requests that change the release build everything without uploading,
-# publishing or signing anything.
+# publishing or signing anything. The workflow runs on every pull request, so
+# its job "release build" always reports and can be a required check; without
+# changes to the release, the other jobs skip themselves.
 
 on:
   push:
@@ -24,11 +26,6 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - .github/workflows/publish.yml
-      - .github/scripts/**
-      - Dockerfile
-      - release-please-config.json
 
 permissions: {}
 
@@ -42,6 +39,27 @@ defaults:
     shell: bash
 
 jobs:
+  # Whether a pull request changes the release.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists the files of the pull request via the API
+    outputs:
+      release: ${{ steps.filter.outputs.release }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            release:
+              - .github/workflows/publish.yml
+              - .github/scripts/**
+              - Dockerfile
+              - release-please-config.json
+
   # crates.io accepts the crates from this workflow in the environment
   # crates-io (Trusted Publishing), so no token is stored in the repository.
   crates:
@@ -72,7 +90,8 @@ jobs:
   # Checks on pull requests that all crates can be packaged together.
   crates-check:
     name: crates.io (check)
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -88,7 +107,11 @@ jobs:
 
   binaries:
     name: Binary ${{ matrix.target }}
-    if: github.event_name == 'pull_request' || startsWith(github.ref_name, 'fritz-v')
+    needs: changes
+    # changes is skipped for tags.
+    if: >-
+      !cancelled()
+      && (needs.changes.outputs.release == 'true' || startsWith(github.ref_name, 'fritz-v'))
     strategy:
       fail-fast: false
       matrix:
@@ -470,4 +493,36 @@ jobs:
             commit -m "fritz ${version:-0.0.0}"
           if [[ -n $TAG ]]; then
             git push
+          fi
+
+  # The required check of pull requests. Without changes to the release, every
+  # other job must be skipped; with them, every job must have succeeded, so a
+  # pull request can't be merged while the release build still runs.
+  release-build:
+    name: release build
+    if: always() && github.event_name == 'pull_request'
+    needs:
+      - changes
+      - crates-check
+      - binaries
+      - checksums
+      - docker
+      - homebrew
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check that all jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(echo "$RESULTS" | jq -r '
+            (.changes.outputs.release == "true") as $release
+            | to_entries[]
+            | select(.value.result != "success" and (.key == "changes" or $release or .value.result != "skipped"))
+            | "\(.key): \(.value.result)"')
+          if [ -n "$failed" ]; then
+            echo "::error::Not all jobs succeeded:"
+            echo "$failed"
+            exit 1
           fi
