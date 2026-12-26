@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.5](https://github.com/udondan/fritz/compare/fritz-core-v0.2.4...fritz-core-v0.2.5) (2026-12-26)
+
+
+### Features
+
+* install firmware updates of DECT handsets ([#305](https://github.com/udondan/fritz/issues/305)) ([c4f2a02](https://github.com/udondan/fritz/commit/c4f2a02c97dea8e90b6f8d8e81b4b6a1dc2a8f13))
+
 ## [0.2.4](https://github.com/udondan/fritz/compare/fritz-core-v0.2.3...fritz-core-v0.2.4) (2026-12-21)
 
 
