@@ -87,7 +87,7 @@ pub(crate) async fn run(
 }
 
 /// The time since `start`, like `02:15`.
-fn clock(start: Instant) -> String {
+pub(crate) fn clock(start: Instant) -> String {
     let seconds = start.elapsed().as_secs();
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }

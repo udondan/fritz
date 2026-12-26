@@ -16,6 +16,7 @@ mod discover;
 mod dns;
 mod doctor;
 mod dsl;
+mod handset;
 mod interfaces;
 mod logging;
 mod mcp;
@@ -212,7 +213,13 @@ enum Command {
     Ports,
     /// The numbers, accounts, call deflections, answering machines and DECT
     /// handsets.
-    Telephony,
+    ///
+    /// With the firmware updates the device offers for the handsets;
+    /// `fritz telephony update` installs one.
+    Telephony {
+        #[command(subcommand)]
+        command: Option<TelephonyCommand>,
+    },
     /// Checks the whole setup and says how to fix what fails.
     ///
     /// From the configuration to the login and the rights. The first step when
@@ -390,6 +397,21 @@ enum FirmwareCommand {
     /// allow list. The device is down for several minutes; the update is
     /// never sent again on its own.
     Update(update::UpdateArgs),
+}
+
+/// What `fritz telephony` does besides reading.
+#[derive(Debug, Subcommand)]
+enum TelephonyCommand {
+    /// Install the firmware update the device offers for a DECT handset,
+    /// and wait until the handset runs it.
+    ///
+    /// Shows the plan with the release notes and a token first; `--token`
+    /// sends the update once, while the device still offers the version of
+    /// the plan. Critical: needs `FRITZ_ALLOW_WRITE=1`,
+    /// `FRITZ_ALLOW_CRITICAL=1` and the device on the allow list. The
+    /// handset restarts and cannot be used for a few minutes; the update is
+    /// never sent again on its own.
+    Update(handset::HandsetArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -741,7 +763,10 @@ async fn run(
         Command::Interfaces { watch } => interfaces::interfaces(&load()?, watch, format, out).await,
         Command::Smarthome(args) => status::smarthome(&load()?, &args, format, out).await,
         Command::Ports => device::ports(&load()?, format, out).await,
-        Command::Telephony => device::telephony(&load()?, format, out).await,
+        Command::Telephony { command: None } => device::telephony(&load()?, format, out).await,
+        Command::Telephony {
+            command: Some(TelephonyCommand::Update(args)),
+        } => handset::run(&load()?, args, format, out, &mut io::stderr()).await,
         Command::Doctor => doctor::run(load(), format, out).await,
         Command::Capabilities => device::capabilities(&load()?, format, out).await,
         Command::Users => status::users(&load()?, format, out).await,

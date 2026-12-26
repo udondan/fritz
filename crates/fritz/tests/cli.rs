@@ -4594,6 +4594,201 @@ mod update {
     }
 }
 
+/// `fritz telephony update`.
+mod handset_update {
+    use fritz_core::identity::Identity;
+    use fritz_sim::Injection;
+
+    use super::*;
+
+    const ACTION: &str = "DectDoUpdate";
+
+    /// A FRITZ!Box 7690 with 8.55, with the profile `box` that allows
+    /// changes to it.
+    struct Setup {
+        sim: fritz_sim::Sim,
+        dir: tempfile::TempDir,
+    }
+
+    impl Setup {
+        async fn new() -> Self {
+            let fixture = fritz_sim::Fixture::bundled("fritzbox-7690/8.55").unwrap();
+            let setup = Self {
+                sim: fritz_sim::Sim::start(fixture).await.unwrap(),
+                dir: tempfile::tempdir().unwrap(),
+            };
+            let identity =
+                Identity::of("uuid:00000000-0000-4000-8000-000000000001", "AABBCC000001");
+            let config = format!(
+                "[profile.box]\nhost = \"{}\"\nusername = \"{}\"\n\n[write]\nallow = [\"{identity}\"]\n",
+                setup.sim.url(),
+                fritz_sim::USERNAME,
+            );
+            std::fs::write(setup.dir.path().join("config.toml"), config).unwrap();
+            setup
+        }
+
+        /// A router that offers 5.39 for the handset 1, installed after
+        /// `installing` requests.
+        async fn offered(installing: u32, fail: bool) -> Self {
+            let setup = Self::new().await;
+            setup.sim.inject(Injection::HandsetUpdate {
+                id: "1".to_owned(),
+                version: "5.39".to_owned(),
+                installing,
+                fail,
+            });
+            setup
+        }
+
+        /// Runs `fritz --profile box telephony update 1` with the password,
+        /// the configuration, a state directory and `critical` as
+        /// `FRITZ_ALLOW_CRITICAL`.
+        async fn run(&self, args: &[&str], critical: &str) -> Output {
+            let mut all = strings(&["--profile", "box", "telephony", "update", "1"]);
+            all.extend(strings(args));
+            let dir = self.dir.path();
+            let env = [
+                ("FRITZ_PASSWORD", fritz_sim::PASSWORD.to_owned()),
+                (
+                    "FRITZ_CONFIG",
+                    dir.join("config.toml").display().to_string(),
+                ),
+                ("FRITZ_STATE_DIR", dir.join("state").display().to_string()),
+                ("FRITZ_ALLOW_WRITE", "1".to_owned()),
+                ("FRITZ_ALLOW_CRITICAL", critical.to_owned()),
+            ];
+            let env = env.into_iter().map(|(n, v)| (n.to_owned(), v)).collect();
+            fritz_blocking(all, env, "").await
+        }
+
+        /// Plans the update, and returns the token.
+        async fn plan(&self) -> String {
+            let output = self.run(&["--output", "json"], "1").await;
+            let plan: serde_json::Value = serde_json::from_str(&success(&output)).unwrap();
+            assert_eq!(plan["offered"], "5.39", "{plan}");
+            plan["token"].as_str().unwrap().to_owned()
+        }
+
+        /// Updates with a new token and waits at most `budget`.
+        async fn update(&self, budget: &str) -> Output {
+            let token = self.plan().await;
+            let args = [
+                "--output",
+                "json",
+                "--token",
+                &token,
+                "--interval",
+                "10ms",
+                "--budget",
+                budget,
+            ];
+            self.run(&args, "1").await
+        }
+
+        fn sent(&self) -> usize {
+            let requests = self.sim.requests();
+            let sent = requests
+                .iter()
+                .filter(|r| r.action.as_deref() == Some(ACTION));
+            sent.count()
+        }
+
+        /// The events in the audit log.
+        fn events(&self) -> Vec<String> {
+            let audit = self.dir.path().join("state").join("audit.jsonl");
+            std::fs::read_to_string(audit)
+                .unwrap_or_default()
+                .lines()
+                .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+                .map(|e| e["event"].as_str().unwrap().to_owned())
+                .collect()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plans_the_update() {
+        let setup = Setup::offered(1, false).await;
+        let plan = success(&setup.run(&["--output", "text"], "1").await);
+        assert!(plan.contains("5.39"), "{plan}");
+        assert!(plan.contains("DectDoUpdate (critical"), "{plan}");
+        assert!(plan.contains("Improved stability"), "{plan}");
+        assert!(plan.contains("(valid for 300 s)"), "{plan}");
+        assert!(plan.contains("fritz telephony update 1 --token "), "{plan}");
+        assert_eq!(setup.sent(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn installs_the_update_and_waits_until_the_handset_runs_it() {
+        let setup = Setup::offered(4, false).await;
+        let output = setup.update("5s").await;
+        let report: serde_json::Value = serde_json::from_str(&success(&output)).unwrap();
+        assert_eq!(report["outcome"], "updated", "{report}");
+        assert_eq!(report["offered"], "5.39", "{report}");
+        assert_eq!(report["update_result"], "succeeded", "{report}");
+        let progress = stderr(&output);
+        for state in ["accepted: ", "installing: ", "updated: "] {
+            assert!(progress.contains(state), "{progress}");
+        }
+        assert_eq!(setup.sent(), 1);
+        let events = setup.events();
+        assert_eq!(events.first().unwrap(), "planned", "{events:?}");
+        assert_eq!(events.last().unwrap(), "update_finished", "{events:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sends_without_waiting() {
+        let setup = Setup::offered(4, false).await;
+        let token = setup.plan().await;
+        let args = ["--output", "text", "--token", &token, "--no-wait"];
+        let text = success(&setup.run(&args, "1").await);
+        assert!(text.contains("accepted: "), "{text}");
+        assert!(!text.contains("updated: "), "{text}");
+        assert_eq!(setup.sent(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fails_when_the_handset_reports_a_failure() {
+        let setup = Setup::offered(2, true).await;
+        let output = setup.update("5s").await;
+        let error = failure(&output);
+        assert!(error.contains("update of the handset failed"), "{error}");
+        let report: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        assert_eq!(report["outcome"], "failed", "{report}");
+        assert_eq!(setup.sent(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fails_when_the_handset_is_not_done_in_time() {
+        let setup = Setup::offered(u32::MAX, false).await;
+        let output = setup.update("100ms").await;
+        failure(&output);
+        let report: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        assert_eq!(report["outcome"], "timeout", "{report}");
+        assert_eq!(setup.sent(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refuses_without_an_offer() {
+        let setup = Setup::new().await;
+        let error = failure(&setup.run(&[], "1").await);
+        assert!(error.contains("no update"), "{error}");
+        assert_eq!(setup.sent(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn needs_the_permit_and_the_token() {
+        let setup = Setup::offered(1, false).await;
+        let error = failure(&setup.run(&[], "0").await);
+        assert!(error.contains("FRITZ_ALLOW_CRITICAL=1"), "{error}");
+        let error = failure(&setup.run(&["--no-wait"], "1").await);
+        assert!(error.contains("--token"), "{error}");
+        let error = failure(&setup.run(&["--token", "t"], "1").await);
+        assert!(error.contains("token"), "{error}");
+        assert_eq!(setup.sent(), 0);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn prints_the_internet_access_and_the_access_profiles() {
     let fixture = concat!(

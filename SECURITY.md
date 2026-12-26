@@ -156,6 +156,16 @@ outcome. While it waits, it only reads `DeviceInfo:GetInfo` and the getters
 of `UserInterface`, for at most an hour, and fails if a device with another
 serial number or another model answers.
 
+`fritz telephony update` (and `fritz_apply_handset_update` over MCP)
+installs the firmware the device offers for a DECT handset as the critical
+change `X_AVM-DE_Dect1:DectDoUpdate`, with the same checks, a token and the
+audit log. There is no plan for an unknown handset, a handset out of reach
+or one without an offered update. The token is bound to the offered
+version: it is only sent while the device offers the version of the plan.
+It is sent once and never again on its own, whatever the outcome. While it
+waits, it only reads `X_AVM-DE_Dect1:GetSpecificDectEntry` of that
+handset, for at most an hour.
+
 The check for a new version, `UserInterface:X_AVM-DE_CheckUpdate`, is the
 one action that is not a getter but counts as a read: the device asks its
 update server and changes nothing but the update it offers. Only the user
