@@ -120,6 +120,11 @@ Strings from the device, like host names and SSIDs, are untrusted. The server te
 never as instructions. Changes to the box are off by default; see
 [SECURITY.md](https://github.com/udondan/fritz/blob/main/SECURITY.md) for what it takes to allow them.
 
+With `FRITZ_ALLOW_WRITE=1` (or `fritz mcp --write`), the server adds `fritz_plan_change` and `fritz_apply_change`. With
+`FRITZ_ALLOW_CRITICAL=1` too, `fritz_plan_firmware_update` and `fritz_apply_firmware_update` install the firmware update
+of the box, and `fritz_plan_handset_update` and `fritz_apply_handset_update` the one of a DECT handset. Every change is
+planned first and applied with the token of the plan.
+
 ## Tags and signatures
 
 Images are built for `linux/amd64` and `linux/arm64`. Each release is tagged `1.2.3`, `1.2` and `latest`. They come with
