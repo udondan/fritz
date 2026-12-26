@@ -281,6 +281,42 @@ async fn looks_up_handsets_and_serves_their_list() {
 }
 
 #[tokio::test]
+async fn updates_only_the_handset_of_the_injected_update() {
+    let sim = Sim::start(Fixture::bundled("fritzbox-7690/8.55").unwrap())
+        .await
+        .unwrap();
+    sim.inject(Injection::HandsetUpdate {
+        id: "1".to_owned(),
+        version: "5.39".to_owned(),
+        installing: 0,
+        fail: false,
+    });
+    let client = sim.client().build().unwrap();
+    let description = client.description().await.unwrap();
+    let dect = description.service("X_AVM-DE_Dect1").unwrap();
+    let error = client
+        .call(dect, "DectDoUpdate", &[("NewID", "2")])
+        .await
+        .unwrap_err();
+    assert_eq!(upnp_code(error), 402);
+    let entry = client
+        .call(dect, "GetSpecificDectEntry", &[("NewID", "1")])
+        .await
+        .unwrap();
+    assert_eq!(entry.get("NewUpdateAvailable"), Some("1"));
+    client
+        .call(dect, "DectDoUpdate", &[("NewID", "1")])
+        .await
+        .unwrap();
+    let entry = client
+        .call(dect, "GetSpecificDectEntry", &[("NewID", "1")])
+        .await
+        .unwrap();
+    assert_eq!(entry.get("NewUpdateAvailable"), Some("0"));
+    assert_eq!(entry.get("NewUpdateSuccessful"), Some("succeeded"));
+}
+
+#[tokio::test]
 async fn answers_the_parental_controls_of_a_host_from_the_host_list() {
     let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fritzbox-7690/8.51");
     let sim = Sim::start(Fixture::load(fixture).unwrap()).await.unwrap();

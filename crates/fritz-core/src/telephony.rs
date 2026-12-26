@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::generic::Error;
 use crate::lists::{self, Item};
-use crate::read::Reader;
+use crate::read::{Reader, Values};
 
 /// The most DECT handsets read, as a guard against a device that never
 /// ends the list.
@@ -189,16 +189,19 @@ async fn handsets(reader: &mut Reader) -> Result<Vec<Handset>, Error> {
         )
         .await?
         .map_or_else(Vec::new, |(_, entries)| entries);
-    Ok(entries
-        .iter()
-        .map(|entry| Handset {
-            id: entry.text("NewID"),
-            name: entry.text("NewName"),
-            model: entry.text("NewModel"),
-            active: entry.flag("NewActive").unwrap_or_default(),
-            update_available: entry.flag("NewUpdateAvailable"),
-            update_result: entry.text("NewUpdateSuccessful").filter(|r| r != "unknown"),
-            update_info: entry.text("NewUpdateInfo"),
-        })
-        .collect())
+    Ok(entries.iter().map(handset).collect())
+}
+
+/// A handset from its entry of `GetGenericDectEntry` or
+/// `GetSpecificDectEntry`.
+pub(crate) fn handset(entry: &Values) -> Handset {
+    Handset {
+        id: entry.text("NewID"),
+        name: entry.text("NewName"),
+        model: entry.text("NewModel"),
+        active: entry.flag("NewActive").unwrap_or_default(),
+        update_available: entry.flag("NewUpdateAvailable"),
+        update_result: entry.text("NewUpdateSuccessful").filter(|r| r != "unknown"),
+        update_info: entry.text("NewUpdateInfo"),
+    }
 }

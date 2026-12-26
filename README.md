@@ -1271,11 +1271,40 @@ firmware update` never sends the update again on its own, and exits with an erro
 (`update_progress`, `update_finished`); `FRITZ_LOG=debug` also logs every
 read while it waits.
 
+`fritz telephony update <ID>` installs the firmware update the device offers
+for a DECT handset, as the critical change `X_AVM-DE_Dect1:DectDoUpdate`.
+The ID is the one `fritz telephony` lists. The plan shows the handset, the
+offered version and its release notes; there is none for an unknown
+handset, a handset out of reach or without an offer. The token is bound to
+the offered version: the update is only sent while the device still offers
+it.
+
+```sh
+export FRITZ_ALLOW_WRITE=1 FRITZ_ALLOW_CRITICAL=1
+fritz telephony update 1                  # plan: handset, version, release notes, token
+fritz telephony update 1 --token <token>  # install and wait until the handset runs it
+```
+
+The base station sends the firmware to the handset, which installs it and
+restarts: keep it in reach and charged. It waits every 10 seconds
+(`--interval`) for at most 10 minutes (`--budget`, at most `1h`), reading
+only the entry of that handset. The outcome is `updated` once the device no
+longer offers the update and reports the last update as succeeded,
+`failed` if it reports a failed update, or `timeout`. A FRITZ!Box 7690
+with FRITZ!OS 8.55 took a little over two minutes for this. The device
+reports no installed version of the handset. Like `fritz firmware update`,
+it never sends the update again on its own, exits with an error unless the
+outcome is `updated` (or `accepted` with `--no-wait`), and logs every step
+to the audit log.
+
 With `--write` or `FRITZ_ALLOW_WRITE=1`, `fritz mcp` also offers
 `fritz_plan_change` and `fritz_apply_change`, which work the same way, and,
 with `FRITZ_ALLOW_CRITICAL=1`, `fritz_plan_firmware_update` and
 `fritz_apply_firmware_update`. The latter returns once the device accepted
 the update; `fritz_firmware` shows later whether it runs the new version.
+`fritz_plan_handset_update` and `fritz_apply_handset_update` do the same for
+the update of a DECT handset; `fritz_telephony` shows later whether it is
+installed.
 
 Changes are only made to devices on the allow list, and never to those on the
 deny list. See [SECURITY.md](https://github.com/udondan/fritz/blob/main/SECURITY.md#changes) for all checks.

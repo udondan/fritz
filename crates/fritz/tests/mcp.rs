@@ -1149,6 +1149,86 @@ mod change {
         assert!(message.contains("no update"), "{message}");
         client.cancel().await.unwrap();
     }
+
+    /// A simulator of a device with 8.55 that offers 5.39 for the handset 1.
+    async fn handset_offered() -> Sim {
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fritz-sim/fixtures/fritzbox-7690/8.55"
+        );
+        let sim = Sim::start(fritz_sim::Fixture::load(fixture).unwrap())
+            .await
+            .unwrap();
+        sim.inject(Injection::HandsetUpdate {
+            id: "1".to_owned(),
+            version: "5.39".to_owned(),
+            installing: u32::MAX,
+            fail: false,
+        });
+        sim
+    }
+
+    fn handset_updates(sim: &Sim) -> usize {
+        let requests = sim.requests();
+        let sent = requests
+            .iter()
+            .filter(|r| r.action.as_deref() == Some("DectDoUpdate"));
+        sent.count()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plans_and_starts_a_handset_update_once() {
+        let setup = Setup {
+            sim: handset_offered().await,
+            ..Setup::new("allow").await
+        };
+        let client = setup.connect(&[WRITE, CRITICAL]).await;
+        let info = client.peer_info().unwrap();
+        let instructions = info.instructions.as_deref().unwrap();
+        assert!(
+            instructions.contains("fritz_apply_handset_update"),
+            "{instructions}"
+        );
+        let plan = success(&client, "fritz_plan_handset_update", json!({"id": "1"})).await;
+        assert_eq!(plan["device"], identity());
+        assert_eq!(plan["offered"], "5.39", "{plan}");
+        assert_eq!(plan["handset"]["model"], "FRITZ!Fon C5", "{plan}");
+        assert_eq!(handset_updates(&setup.sim), 0);
+
+        let apply = json!({"id": "1", "token": plan["token"]});
+        let report = success(&client, "fritz_apply_handset_update", apply.clone()).await;
+        assert_eq!(report["outcome"], "accepted", "{report}");
+        // The token is spent.
+        let again = failure(&client, "fritz_apply_handset_update", apply).await;
+        let message = again["error"].as_str().unwrap();
+        assert!(message.contains("token"), "{message}");
+        assert_eq!(handset_updates(&setup.sim), 1);
+        client.cancel().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn needs_the_critical_permit_and_a_known_handset() {
+        let setup = Setup {
+            sim: handset_offered().await,
+            ..Setup::new("allow").await
+        };
+        let client = setup.connect(&[WRITE]).await;
+        let error = failure(&client, "fritz_plan_handset_update", json!({"id": "1"})).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
+        let apply = json!({"id": "1", "token": "0123"});
+        let error = failure(&client, "fritz_apply_handset_update", apply).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("FRITZ_ALLOW_CRITICAL=1"), "{message}");
+        client.cancel().await.unwrap();
+
+        let client = setup.connect(&[WRITE, CRITICAL]).await;
+        let error = failure(&client, "fritz_plan_handset_update", json!({"id": "7"})).await;
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("no handset with the ID 7"), "{message}");
+        client.cancel().await.unwrap();
+        assert_eq!(handset_updates(&setup.sim), 0);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -28,7 +28,8 @@
 //!   `filter` and lists only its entries, see [`Sim::log_filter`].
 //! - Tests can [inject](Sim::inject) UPnP errors, delays, discarded writes,
 //!   side effects of writes, counters that grow, a locked login, calls that
-//!   break off, restarts and pages that fail, and read the [requests](Sim::requests) the
+//!   break off, restarts, updates of the firmware and of DECT handsets and
+//!   pages that fail, and read the [requests](Sim::requests) the
 //!   server got.
 //! - [`CallMonitor`] replays scripted lines of the call monitor, drops the
 //!   connection between sessions and sends lines that are not valid.
@@ -73,6 +74,7 @@ mod check;
 mod device;
 pub mod dns;
 mod fixture;
+mod handset;
 mod soap;
 mod tls;
 mod update;
@@ -210,6 +212,22 @@ pub enum Injection {
     Check {
         checking: u32,
         offered: Option<String>,
+    },
+    /// The DECT handset with the ID `id` offers a firmware update to
+    /// `version`: its entries of `GetSpecificDectEntry` and
+    /// `GetGenericDectEntry` of `X_AVM-DE_Dect1` answer an update that is
+    /// available, an unknown result and release notes. A call of
+    /// `DectDoUpdate` for this ID starts the update, one for another ID
+    /// fails with 402. The entries stay as they are for the next
+    /// `installing` requests, then change in one step, like a FRITZ!Box
+    /// 7690 with a FRITZ!Fon C5: no update and a successful result, or with
+    /// `fail` the update still available and a failed result. The handset
+    /// stays active the whole time.
+    HandsetUpdate {
+        id: String,
+        version: String,
+        installing: u32,
+        fail: bool,
     },
     /// Posts of the page `page` of `/data.lua` whose form field `field` is
     /// `value` fail with 500, after the page took the form, like a page
@@ -368,6 +386,7 @@ impl Sim {
                 down: 0,
                 update: None,
                 check: None,
+                handset: None,
                 certificate: certificate.clone(),
             }),
         });
@@ -487,6 +506,9 @@ struct Inner {
     /// A check for a new version that is running: the requests left and
     /// the version it finds, see [`Injection::Check`].
     check: Option<(u32, Option<String>)>,
+    /// An update of a handset that is running: the requests left until it
+    /// is done, see [`Injection::HandsetUpdate`].
+    handset: Option<u32>,
     /// The certificate, if the simulator serves HTTPS.
     certificate: Option<Certificate>,
 }
@@ -537,6 +559,7 @@ impl Shared {
             })
             .sum();
         inner.advance_check();
+        inner.advance_handset_update();
         let updating = inner.advance_update();
         let response = match *method {
             _ if updating => broken(),
@@ -646,8 +669,12 @@ impl Inner {
                 self.reboot(&service, &call.action);
                 self.start_update(&service, &call.action, out);
                 self.start_check(&service, &call.action);
+                self.handset_entry(&service, &call.action, &call.arguments, out);
             }
-            result
+            result.and_then(|out| {
+                self.start_handset_update(&service, &call.action, &call.arguments)
+                    .map(|()| out)
+            })
         } else {
             Err(Fault::new(401))
         };
@@ -801,6 +828,7 @@ mod tests {
             down: 0,
             update: None,
             check: None,
+            handset: None,
             certificate: None,
         }
     }

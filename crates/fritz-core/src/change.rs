@@ -28,10 +28,13 @@
 //! [`Changer::plan_reboot`] and [`Changer::reboot`] restart the device the
 //! same way, see [`reboot`], and [`Changer::plan_update`] and
 //! [`Changer::update`] install the firmware update the device offers, see
-//! [`update`].
+//! [`update`]. [`Changer::plan_handset_update`] and
+//! [`Changer::handset_update`] install the one it offers for a DECT
+//! handset, see [`handset`].
 
 mod audit;
 mod check;
+pub mod handset;
 pub mod reboot;
 mod tokens;
 pub mod update;
@@ -101,6 +104,9 @@ pub enum Error {
     /// The device offers no firmware update to install.
     #[error("no update to install: {0}")]
     NoUpdate(String),
+    /// The device has no DECT handset with this ID.
+    #[error("the device has no handset with the ID {0}")]
+    UnknownHandset(String),
     /// The device offers another version than the one expected.
     #[error("the device offers version {offered}, not {expected}")]
     OtherVersion { expected: String, offered: String },
