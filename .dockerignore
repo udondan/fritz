@@ -6,3 +6,4 @@ target/
 captures/
 .private-patterns
 lcov.info
+DOCKERHUB.md

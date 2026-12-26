@@ -328,6 +328,18 @@ jobs:
             docker run --rm --platform "$platform" "udondan/fritz@${DIGEST}" --version
           done
 
+      # The README is larger than the 25,000 bytes Docker Hub allows, so the
+      # page has its own file. Needs a token with the Read, Write, Delete scope.
+      - name: Update the Docker Hub description
+        if: env.TAG != ''
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: udondan/fritz
+          short-description: "Unofficial CLI and MCP server that reads the status and settings of a FRITZ!Box router over TR-064."
+          readme-filepath: ./DOCKERHUB.md
+
   # Lists the image of a fritz release in the MCP Registry as
   # io.github.udondan/fritz. The registry checks the label
   # io.modelcontextprotocol.server.name of the image, so this runs after the
