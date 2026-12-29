@@ -14,7 +14,11 @@ Register-ArgumentCompleter -Native -CommandName fritz -ScriptBlock {
             $extent.Text
         }
     })
-    if ($wordToComplete -eq "") { $words += "" }
+    if ($wordToComplete -eq "") {
+        # Before PowerShell 7.3, an empty argument is dropped unless quoted.
+        $passing = Get-Variable PSNativeCommandArgumentPassing -ValueOnly -ErrorAction Ignore
+        $words += if ("$passing" -in "", "Legacy") { '""' } else { "" }
+    }
 
     $previous = $env:COMPLETE
     $env:COMPLETE = "powershell"
