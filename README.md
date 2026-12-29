@@ -1077,12 +1077,14 @@ that the completion follows updates of fritz:
 
 ```sh
 # bash
+mkdir -p ~/.local/share/bash-completion/completions
 echo 'eval "$(fritz completion bash)"' \
   > ~/.local/share/bash-completion/completions/fritz
 # zsh
 printf '%s\n' '#compdef fritz' 'eval "$(fritz completion zsh)"' \
   > "${fpath[1]}/_fritz"
 # fish
+mkdir -p ~/.config/fish/completions
 echo 'fritz completion fish | source' > ~/.config/fish/completions/fritz.fish
 ```
 
