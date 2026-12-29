@@ -25,6 +25,7 @@ const VAR: &str = "COMPLETE";
 pub(crate) const INSTALL: &str = r#"Install, so that the script follows updates of fritz:
 
 bash:
+  mkdir -p ~/.local/share/bash-completion/completions
   echo 'eval "$(fritz completion bash)"' \
     > ~/.local/share/bash-completion/completions/fritz
 
@@ -33,10 +34,12 @@ zsh:
     > "${fpath[1]}/_fritz"
 
 fish:
+  mkdir -p ~/.config/fish/completions
   echo 'fritz completion fish | source' \
     > ~/.config/fish/completions/fritz.fish
 
 elvish:
+  mkdir -p ~/.config/elvish
   echo 'eval (fritz completion elvish | slurp)' >> ~/.config/elvish/rc.elv
 
 PowerShell:
