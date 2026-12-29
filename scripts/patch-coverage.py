@@ -36,7 +36,11 @@ def git(*args):
 def changed_lines(base):
     """The added and changed lines of the Rust files, by file."""
     merge_base = git("merge-base", base, "HEAD").strip()
-    diff = git("diff", "--unified=0", "--no-color", merge_base, "--", "crates/*.rs")
+    # Fixed prefixes and unquoted names, whatever the user's git config says.
+    diff = git(
+        *("-c", "core.quotePath=false", "diff", "--unified=0", "--no-color"),
+        *("--src-prefix=a/", "--dst-prefix=b/", merge_base, "--", "crates/*.rs"),
+    )
     lines, path = {}, None
     for line in diff.splitlines():
         if line.startswith("+++ "):

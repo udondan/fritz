@@ -340,12 +340,15 @@ jobs:
 
   # The image copies the musl binaries built above, so no Rust is compiled
   # under emulation. Docker Hub has no OIDC for personal accounts, so the push
-  # uses an access token.
+  # uses an access token. It lives in the environment docker-hub, which only
+  # fritz-v* tags and main (runs started by hand) may use; pull requests build
+  # without it.
   docker:
     name: Docker
     needs:
       - changes
       - binaries
+    environment: ${{ github.event_name != 'pull_request' && 'docker-hub' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -457,6 +460,7 @@ jobs:
     name: Docker Hub description
     needs: docker
     if: github.event_name != 'pull_request'
+    environment: docker-hub
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
