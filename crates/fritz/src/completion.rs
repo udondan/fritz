@@ -43,6 +43,7 @@ elvish:
   echo 'eval (fritz completion elvish | slurp)' >> ~/.config/elvish/rc.elv
 
 PowerShell:
+  New-Item -ItemType Directory -Force (Split-Path $PROFILE) | Out-Null
   Add-Content $PROFILE 'fritz completion powershell | Out-String | Invoke-Expression'"#;
 
 /// The program that the scripts complete and call, found on the `PATH`.
@@ -53,6 +54,10 @@ const BIN: &str = "fritz";
 /// when `_fritz` loads the script with `eval` or `source`.
 const ZSH_AUTOLOAD: &str =
     r#"if (( ${funcstack[(Ie)_fritz]} )); then _clap_dynamic_completer_fritz "$@"; fi"#;
+
+/// The script for PowerShell. The one of `clap_complete` runs the typed line,
+/// so that completing `fritz > file` overwrites the file.
+const POWERSHELL: &str = include_str!("completion.ps1");
 
 /// The shells with completion scripts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -102,18 +107,6 @@ fn shell_name(value: &str) -> &str {
         .unwrap_or(name)
 }
 
-impl Shell {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Bash => "bash",
-            Self::Elvish => "elvish",
-            Self::Fish => "fish",
-            Self::Powershell => "powershell",
-            Self::Zsh => "zsh",
-        }
-    }
-}
-
 /// Answers a completion request of a script and exits, if [`VAR`] is set.
 /// Returns otherwise.
 pub(crate) fn complete(command: fn() -> clap::Command) {
@@ -126,9 +119,13 @@ pub(crate) fn complete(command: fn() -> clap::Command) {
 
 /// Writes the completion script for the shell.
 pub(crate) fn script(shell: Shell, out: &mut impl io::Write) -> io::Result<()> {
+    if let Shell::Powershell = shell {
+        return out.write_all(POWERSHELL.as_bytes());
+    }
+    let name = shell.to_possible_value().expect("no shell is hidden");
     let shells = Shells::builtins();
     let completer = shells
-        .completer(shell.name())
+        .completer(name.get_name())
         .expect("clap_complete supports every shell of Shell");
     completer.write_registration(VAR, BIN, BIN, BIN, out)?;
     if let Shell::Zsh = shell {
@@ -186,6 +183,16 @@ mod tests {
 
     fn path(args: &[&str], env: Option<&str>) -> Option<PathBuf> {
         config_path(args.iter().map(OsString::from), env.map(OsString::from))
+    }
+
+    #[test]
+    fn never_runs_the_line_in_powershell() {
+        let mut out = Vec::new();
+        script(Shell::Powershell, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains("Invoke-Expression"), "{text}");
+        assert!(text.contains(&format!("$env:{VAR} = ")), "{text}");
+        assert!(text.contains(&format!("-CommandName {BIN} ")), "{text}");
     }
 
     #[test]
