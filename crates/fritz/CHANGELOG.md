@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.10](https://github.com/udondan/fritz/compare/fritz-v0.2.9...fritz-v0.2.10) (2027-01-01)
+
+
+### Bug Fixes
+
+* create the directories of the completion scripts ([#320](https://github.com/udondan/fritz/issues/320)) ([6cf4b8d](https://github.com/udondan/fritz/commit/6cf4b8dc7100108aec6f898b87517959558a99ac))
+* never run the typed line when completing in PowerShell ([#323](https://github.com/udondan/fritz/issues/323)) ([c4a663f](https://github.com/udondan/fritz/commit/c4a663fca29596b5ad0510b4032a6fbd0e020274))
+
 ## [0.2.9](https://github.com/udondan/fritz/compare/fritz-v0.2.8...fritz-v0.2.9) (2026-12-26)
 
 
